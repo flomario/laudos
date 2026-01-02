@@ -11,7 +11,7 @@ import {
 } from '@heroicons/react/24/outline'
 
 export default function ForceChangePasswordModal() {
-    const { user, logout } = useAuth()
+    const { user, logout, refreshUser } = useAuth()
     const [currentPassword, setCurrentPassword] = useState('')
     const [newPassword, setNewPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
@@ -21,9 +21,6 @@ export default function ForceChangePasswordModal() {
     const [error, setError] = useState('')
     const [success, setSuccess] = useState(false)
 
-    // Se não precisa trocar senha, não mostrar modal
-    if (!user?.must_change_password) return null
-
     const mutation = useMutation({
         mutationFn: async () => {
             return api.post('/api/auth/change-password', {
@@ -32,17 +29,22 @@ export default function ForceChangePasswordModal() {
                 confirm_password: confirmPassword
             })
         },
-        onSuccess: () => {
+        onSuccess: async () => {
             setSuccess(true)
             // Atualizar user no store para remover flag
+            await refreshUser()
+            // Pequeno delay para mostrar mensagem de sucesso, depois recarrega
             setTimeout(() => {
-                window.location.reload() // Recarregar para atualizar user
-            }, 2000)
+                window.location.reload()
+            }, 1500)
         },
         onError: (err: any) => {
             setError(err.response?.data?.detail || 'Erro ao alterar senha')
         }
     })
+
+    // Se não precisa trocar senha, não mostrar modal
+    if (!user?.must_change_password) return null
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault()

@@ -21,6 +21,7 @@ interface AuthState {
     login: (username: string, password: string) => Promise<void>
     logout: () => void
     refreshAuth: () => Promise<void>
+    refreshUser: () => Promise<void>
 }
 
 export const useAuth = create<AuthState>()(
@@ -87,6 +88,15 @@ export const useAuth = create<AuthState>()(
                     })
                 } catch {
                     get().logout()
+                }
+            },
+
+            refreshUser: async () => {
+                try {
+                    const userResponse = await api.get('/api/auth/me')
+                    set({ user: userResponse.data })
+                } catch {
+                    // Se falhar, não faz nada - mantém user atual
                 }
             },
         }),
