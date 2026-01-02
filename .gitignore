@@ -9,10 +9,9 @@
 *.log
 __pycache__/
 
-# Ignorar arquivos de ambiente e build (segurança!)
+# Ignorar arquivos de ambiente (segurança!)
 .env
 backend/.env
 backend/venv/
 frontend/node_modules/
-frontend/dist/
 frontend/.env
