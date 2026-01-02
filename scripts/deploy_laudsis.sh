@@ -6,8 +6,10 @@
 # Instalação:
 # 1. Envie para /root/scripts/deploy_laudsis.sh
 # 2. Dê permissão: chmod +x /root/scripts/deploy_laudsis.sh
-# 3. Crie alias (opcional): alias deploy='/root/scripts/deploy_laudsis.sh'
+# 3. Crie alias: echo "alias deploy='/root/scripts/deploy_laudsis.sh'" >> ~/.bashrc && source ~/.bashrc
 # ============================================
+
+LAUDSIS_DIR="/srv/app"
 
 echo ""
 echo "============================================"
@@ -15,7 +17,28 @@ echo "   🚀 INICIANDO DEPLOY AUTOMÁTICO - LAUDSIS"
 echo "============================================"
 echo ""
 
-# Pergunta se quer rebuildar (útil quando muda Dockerfile/requirements)
+# Verificar se está no diretório correto
+if [ ! -d "$LAUDSIS_DIR" ]; then
+    echo "❌ ERRO: Diretório $LAUDSIS_DIR não encontrado!"
+    exit 1
+fi
+
+cd $LAUDSIS_DIR
+
+# 1. Git Pull
+echo ">>> 📥 [1/5] Atualizando código do repositório..."
+git pull origin main
+if [ $? -ne 0 ]; then
+    echo "❌ ERRO: Falha no git pull. Verifique se há conflitos."
+    exit 1
+fi
+
+# 2. Garantir diretórios necessários
+echo ">>> 📁 [2/5] Verificando diretórios..."
+mkdir -p $LAUDSIS_DIR/uploads
+
+# 3. Pergunta se quer rebuildar
+echo ""
 echo "❓ Deseja rebuildar a imagem do Backend?"
 echo "   (y) Sim - Use se alterou requirements.txt, Dockerfile ou instalou libs novas."
 echo "   (n) Não - Apenas atualiza o código (mais rápido)."
@@ -25,34 +48,31 @@ echo ""
 
 if [[ $REPLY =~ ^[Yy]$ ]]
 then
-    echo ">>> 🔨 [1/4] Reconstruindo imagem do Backend..."
-    cd /srv/app/backend
+    echo ">>> 🔨 [3/5] Reconstruindo imagem do Backend..."
+    cd $LAUDSIS_DIR/backend
     
-    # Build sem cache para garantir
     docker build -t laudsis-backend:latest .
     if [ $? -ne 0 ]; then
         echo "❌ ERRO: Falha no build. Abortando."
         exit 1
     fi
-    cd ..
+    cd $LAUDSIS_DIR
 else
-    echo ">>> ⏩ [1/4] Pulando rebuild (usando imagem existente)..."
+    echo ">>> ⏩ [3/5] Pulando rebuild (usando imagem existente)..."
 fi
 
-echo ">>> 🔄 [2/4] Atualizando Serviços no Swarm..."
+echo ">>> 🔄 [4/5] Atualizando Serviços no Swarm..."
 
-# Atualiza Backend e Worker (forçando restart para pegar código novo)
 echo "    - Reiniciando Backend..."
 docker service update --force laudsis_backend
 
 echo "    - Reiniciando Worker..."
 docker service update --force laudsis_worker
 
-# Atualiza Nginx (caso tenha mudado config)
 echo "    - Verificando Nginx..."
 docker service update --force laudsis_nginx
 
-echo ">>> 🧹 [3/4] Limpando imagens antigas e cache..."
+echo ">>> 🧹 [5/5] Limpando imagens antigas e cache..."
 docker system prune -f
 
 echo ""
@@ -61,3 +81,4 @@ echo "   ✅ DEPLOY CONCLUÍDO COM SUCESSO!"
 echo "   🌐 Acesse: https://example.com"
 echo "============================================"
 echo ""
+
