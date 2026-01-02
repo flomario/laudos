@@ -239,3 +239,61 @@ async def logout(current_user: User = Depends(get_current_user)):
     # Em uma implementação mais robusta, poderíamos adicionar
     # o token a uma blacklist no Redis
     return {"message": "Logout realizado com sucesso"}
+
+
+@router.post("/forgot-password")
+async def forgot_password(
+    email: str,
+    db: Session = Depends(get_db)
+):
+    """
+    Recuperação de senha por email.
+    Gera uma senha temporária e envia por email.
+    """
+    import secrets
+    import string
+    from app.services.email import email_service
+    
+    # Buscar usuário pelo email
+    user = db.query(User).filter(User.email == email).first()
+    
+    # Por segurança, sempre retornamos sucesso mesmo se email não existir
+    # para não revelar quais emails estão cadastrados
+    if not user:
+        return {"message": "Se o email estiver cadastrado, você receberá uma senha temporária."}
+    
+    # Verificar se usuário está ativo
+    if not user.is_active:
+        return {"message": "Se o email estiver cadastrado, você receberá uma senha temporária."}
+    
+    # Verificar se email está configurado
+    if not email_service.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Serviço de email não configurado."
+        )
+    
+    # Gerar senha temporária segura (12 caracteres)
+    alphabet = string.ascii_letters + string.digits
+    temp_password = ''.join(secrets.choice(alphabet) for _ in range(12))
+    
+    # Atualizar senha do usuário
+    user.password = get_password_hash(temp_password)
+    user.must_change_password = True  # Forçar troca no próximo login
+    db.commit()
+    
+    # Enviar email com senha temporária
+    success = email_service.send_password_email(
+        to_email=user.email,
+        user_name=user.name,
+        password=temp_password
+    )
+    
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Erro ao enviar email. Tente novamente."
+        )
+    
+    return {"message": "Se o email estiver cadastrado, você receberá uma senha temporária."}
+
