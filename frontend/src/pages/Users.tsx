@@ -720,31 +720,28 @@ function PasswordModal({
 
     const queryClient = useQueryClient()
 
+    // Mutation combinada: altera senha E envia por email
     const mutation = useMutation({
         mutationFn: async () => {
-            return api.put(`/api/users/${user.id}/password`, { password })
+            // 1. Alterar a senha
+            await api.put(`/api/users/${user.id}/password`, { password })
+
+            // 2. Enviar por email (ignora erros de email para não bloquear)
+            try {
+                await api.post(`/api/users/${user.id}/send-password-email?password=${encodeURIComponent(password)}`)
+                setEmailSent(true)
+            } catch (e) {
+                console.warn('Email não enviado:', e)
+                // Não bloqueia o sucesso se email falhar
+            }
         },
         onSuccess: () => {
             setSuccess(true)
             queryClient.invalidateQueries({ queryKey: ['users'] })
-            setTimeout(() => onClose(), 1500)
+            setTimeout(() => onClose(), 3000) // Aumentado para dar tempo de ler
         },
         onError: (err: any) => {
             setError(err.response?.data?.detail || 'Erro ao alterar senha')
-        }
-    })
-
-    // Mutation para enviar senha por email
-    const emailMutation = useMutation({
-        mutationFn: async () => {
-            return api.post(`/api/users/${user.id}/send-password-email?password=${encodeURIComponent(password)}`)
-        },
-        onSuccess: () => {
-            setEmailSent(true)
-            setTimeout(() => setEmailSent(false), 3000)
-        },
-        onError: (err: any) => {
-            setError(err.response?.data?.detail || 'Erro ao enviar email')
         }
     })
 
@@ -845,6 +842,11 @@ function PasswordModal({
                             <div className="flex flex-col items-center py-6">
                                 <CheckCircleIcon className="w-16 h-16 text-green-500 mb-4" />
                                 <p className="text-lg font-medium text-green-600">Senha alterada com sucesso!</p>
+                                {emailSent && (
+                                    <p className="text-sm text-gray-600 mt-2">
+                                        Nova senha enviada para <strong>{user.email}</strong>
+                                    </p>
+                                )}
                             </div>
                         ) : (
                             <>
@@ -917,31 +919,13 @@ function PasswordModal({
                                         />
                                         Incluir caracteres especiais (!@#$%^&*)
                                     </label>
-                                    <div className="flex gap-2 mt-3">
-                                        <button
-                                            type="button"
-                                            onClick={generatePassword}
-                                            className="btn btn-secondary btn-sm flex-1"
-                                        >
-                                            🎲 Gerar Senha
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => emailMutation.mutate()}
-                                            disabled={!passwordsMatch || emailMutation.isPending || emailSent}
-                                            className={`btn btn-sm flex-1 ${emailSent
-                                                ? 'bg-green-500 text-white'
-                                                : 'bg-blue-500 hover:bg-blue-600 text-white'
-                                                } disabled:opacity-50`}
-                                        >
-                                            {emailMutation.isPending ? 'Enviando...' : emailSent ? '✓ Enviado!' : '✉ Enviar por Email'}
-                                        </button>
-                                    </div>
-                                    {emailSent && (
-                                        <p className="text-green-600 text-xs mt-2 text-center">
-                                            Senha enviada para {user.email}
-                                        </p>
-                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={generatePassword}
+                                        className="btn btn-secondary btn-sm w-full mt-3"
+                                    >
+                                        🎲 Gerar Senha Forte
+                                    </button>
                                 </div>
                             </>
                         )}
