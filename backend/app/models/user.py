@@ -67,6 +67,7 @@ class User(BaseModel):
     # Status e controle
     is_active = Column(Boolean, default=True, index=True)
     must_change_password = Column(Boolean, default=False)
+    temp_password = Column(String(255), nullable=True)  # Senha temporária (hash)
     last_login = Column(DateTime, nullable=True)
     remember_token = Column(String(100), nullable=True)
     

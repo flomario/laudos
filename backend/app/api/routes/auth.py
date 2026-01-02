@@ -40,6 +40,9 @@ async def login(
     
     Retorna tokens JWT (access e refresh).
     Use este endpoint com o Swagger Authorize.
+    
+    Verifica primeiro a senha principal, depois a senha temporária.
+    Se logar com senha temporária, força troca de senha.
     """
     # Buscar usuário por username ou email
     user = db.query(User).filter(
@@ -47,8 +50,22 @@ async def login(
         (User.email == form_data.username)
     ).first()
     
-    # Verificar se existe e senha está correta
-    if not user or not verify_password(form_data.password, user.password):
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuário ou senha incorretos",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    # Verificar senha principal primeiro
+    used_temp_password = False
+    if verify_password(form_data.password, user.password):
+        # Senha principal correta
+        pass
+    elif user.temp_password and verify_password(form_data.password, user.temp_password):
+        # Senha temporária correta - marcar para forçar troca
+        used_temp_password = True
+    else:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuário ou senha incorretos",
@@ -68,6 +85,11 @@ async def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Sua conta está desativada. Entre em contato com o administrador: {admin_email}"
         )
+    
+    # Se usou senha temporária, forçar troca de senha
+    # NÃO limpar temp_password aqui - precisa dela no change-password
+    if used_temp_password:
+        user.must_change_password = True
     
     # Gerar tokens
     access_token = create_access_token(data={"sub": str(user.id)})
@@ -198,9 +220,13 @@ async def change_password(
 ):
     """
     Troca a senha do usuário autenticado.
+    Aceita a senha atual (principal OU temporária).
     """
-    # Verificar senha atual
-    if not verify_password(request.current_password, current_user.password):
+    # Verificar senha atual (pode ser a principal ou a temporária)
+    password_valid = verify_password(request.current_password, current_user.password)
+    temp_valid = current_user.temp_password and verify_password(request.current_password, current_user.temp_password)
+    
+    if not password_valid and not temp_valid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Senha atual incorreta"
@@ -220,8 +246,9 @@ async def change_password(
             detail="A senha deve ter no mínimo 6 caracteres"
         )
     
-    # Atualizar senha
+    # Atualizar senha principal e limpar temporária
     current_user.password = get_password_hash(request.new_password)
+    current_user.temp_password = None  # Limpar senha temporária
     current_user.must_change_password = False
     db.commit()
     
@@ -277,9 +304,9 @@ async def forgot_password(
     alphabet = string.ascii_letters + string.digits
     temp_password = ''.join(secrets.choice(alphabet) for _ in range(12))
     
-    # Atualizar senha do usuário
-    user.password = get_password_hash(temp_password)
-    user.must_change_password = True  # Forçar troca no próximo login
+    # Salvar senha temporária (NÃO substitui a senha principal!)
+    # O must_change_password será setado no login quando usar temp_password
+    user.temp_password = get_password_hash(temp_password)
     db.commit()
     
     # Enviar email com senha temporária

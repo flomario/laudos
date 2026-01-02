@@ -11,7 +11,7 @@ import {
 } from '@heroicons/react/24/outline'
 
 export default function ForceChangePasswordModal() {
-    const { user, logout, refreshUser } = useAuth()
+    const { user, refreshUser } = useAuth()
     const [currentPassword, setCurrentPassword] = useState('')
     const [newPassword, setNewPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
@@ -203,21 +203,17 @@ export default function ForceChangePasswordModal() {
                         </div>
 
                         {/* Footer */}
-                        <div className="flex gap-3 pt-4 border-t">
-                            <button
-                                type="button"
-                                onClick={logout}
-                                className="btn btn-secondary flex-1"
-                            >
-                                Sair
-                            </button>
+                        <div className="pt-4 border-t">
                             <button
                                 type="submit"
-                                className="btn btn-primary flex-1"
+                                className="btn btn-primary w-full"
                                 disabled={mutation.isPending || !passwordsMatch}
                             >
                                 {mutation.isPending ? 'Salvando...' : 'Alterar Senha'}
                             </button>
+                            <p className="text-xs text-gray-500 text-center mt-3">
+                                A alteração de senha é obrigatória para continuar.
+                            </p>
                         </div>
                     </form>
                 )}

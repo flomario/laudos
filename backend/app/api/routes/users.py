@@ -406,12 +406,16 @@ async def change_user_password(
         )
     
     # Atualizar senha
-    user.password = get_password_hash(data.password)
-    # Se admin/super está alterando senha de OUTRO usuário, forçar troca no próximo login
     if user.id != current_user.id:
-        user.must_change_password = True
+        # Admin/super alterando senha de OUTRO usuário → salvar em temp_password
+        # A senha principal permanece intacta
+        user.temp_password = get_password_hash(data.password)
+        # NÃO alterar must_change_password aqui - será alterado no login
     else:
+        # Usuário alterando PRÓPRIA senha → atualizar senha principal
+        user.password = get_password_hash(data.password)
         user.must_change_password = False
+        user.temp_password = None  # Limpar temp se existir
     db.commit()
     
     return {"message": "Senha alterada com sucesso"}
