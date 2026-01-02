@@ -17,6 +17,35 @@ from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserList
 router = APIRouter(prefix="/users", tags=["Usuários"])
 
 
+@router.get("/available-roles")
+async def get_available_roles(
+    current_user: User = Depends(get_current_super_or_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Retorna quais tipos de usuário podem ser criados.
+    
+    Regras:
+    - Super Admin: nunca pode ser criado (já existe 1)
+    - Admin: só pode existir 1 no sistema
+    - Colaborador: sempre disponível
+    """
+    # Verificar se já existe admin
+    existing_admin = db.query(User).filter(
+        User.user_type == UserType.ADMIN,
+        User.is_active == True
+    ).first()
+    
+    has_admin = existing_admin is not None
+    
+    return {
+        "can_create_admin": not has_admin and current_user.user_type == UserType.SUPER,
+        "can_create_user": True,
+        "has_admin": has_admin,
+        "default_type": "user" if has_admin else "admin"
+    }
+
+
 @router.get("", response_model=UserList)
 async def list_users(
     page: int = Query(1, ge=1),
@@ -36,6 +65,10 @@ async def list_users(
     - Admin: vê apenas usuários da sua clínica
     """
     query = db.query(User)
+    
+    # Regra: Não-super não vê super admin na lista
+    if current_user.user_type != UserType.SUPER:
+        query = query.filter(User.user_type != UserType.SUPER)
     
     # Filtro por clínica (admin só vê sua clínica)
     if current_user.user_type == UserType.ADMIN:
@@ -64,9 +97,17 @@ async def list_users(
     # Contagem total
     total = query.count()
     
+    # Ordenação hierárquica: super > admin > user, depois alfabético por nome
+    from sqlalchemy import case
+    user_type_order = case(
+        (User.user_type == UserType.SUPER, 1),
+        (User.user_type == UserType.ADMIN, 2),
+        else_=3
+    )
+    
     # Paginação
     offset = (page - 1) * per_page
-    users = query.order_by(User.name).offset(offset).limit(per_page).all()
+    users = query.order_by(user_type_order, User.name).offset(offset).limit(per_page).all()
     
     return UserList(
         items=[UserResponse.model_validate(u) for u in users],
@@ -123,6 +164,30 @@ async def create_user(
             )
         # Forçar clínica do admin
         data.clinic_id = current_user.clinic_id
+    
+    # Regra: Só pode haver 1 Super Admin no sistema
+    if data.user_type == "super":
+        existing_super = db.query(User).filter(
+            User.user_type == UserType.SUPER,
+            User.is_active == True
+        ).first()
+        if existing_super:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Já existe um Super Administrador no sistema"
+            )
+    
+    # Regra: Só pode haver 1 Admin no sistema
+    if data.user_type == "admin":
+        existing_admin = db.query(User).filter(
+            User.user_type == UserType.ADMIN,
+            User.is_active == True
+        ).first()
+        if existing_admin:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Já existe um Administrador no sistema"
+            )
     
     # Verificar username único
     existing = db.query(User).filter(User.username == data.username).first()
@@ -191,6 +256,27 @@ async def update_user(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Você não pode promover usuários"
+            )
+    
+    # Regras de auto-ação (quando usuário está editando a si mesmo)
+    if user.id == current_user.id:
+        # Super não pode se rebaixar
+        if current_user.user_type == UserType.SUPER and data.user_type and data.user_type != "super":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Super Admin não pode rebaixar a si mesmo"
+            )
+        # Admin não pode se promover a Super
+        if current_user.user_type == UserType.ADMIN and data.user_type == "super":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin não pode se promover a Super"
+            )
+        # Colaborador não pode se auto-promover
+        if current_user.user_type == UserType.USER and data.user_type in ["super", "admin"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuário não pode se auto-promover"
             )
     
     # Verificar username único (se mudou)
@@ -274,3 +360,57 @@ async def delete_user(
     db.commit()
     
     return {"message": "Usuário desativado com sucesso"}
+
+
+@router.put("/{user_id}/password")
+async def change_user_password(
+    user_id: int,
+    data: "PasswordChange",
+    current_user: User = Depends(get_current_super_or_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Altera a senha de um usuário.
+    
+    Validações:
+    - Senha deve ter 6-20 caracteres
+    - Mesmas regras de permissão que edição de usuário
+    """
+    from app.schemas.user import PasswordChange  # Import local para evitar circular
+    
+    user = db.query(User).filter(User.id == user_id).first()
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado"
+        )
+    
+    # Verificar permissões (mesmas regras que update)
+    if current_user.user_type == UserType.ADMIN:
+        if user.clinic_id != current_user.clinic_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Acesso negado"
+            )
+        # Admin não pode alterar senha de super ou outro admin
+        if user.user_type in [UserType.SUPER, UserType.ADMIN] and user.id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Você não pode alterar a senha deste usuário"
+            )
+    
+    # Colaborador só pode alterar própria senha
+    if current_user.user_type == UserType.USER and user.id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Você só pode alterar sua própria senha"
+        )
+    
+    # Atualizar senha
+    user.password = get_password_hash(data.password)
+    user.must_change_password = False  # Resetar flag
+    db.commit()
+    
+    return {"message": "Senha alterada com sucesso"}
+

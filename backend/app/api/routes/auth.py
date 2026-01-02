@@ -57,9 +57,16 @@ async def login(
     
     # Verificar se está ativo
     if not user.is_active:
+        # Buscar email do admin para contato
+        admin = db.query(User).filter(
+            User.user_type == "admin",
+            User.is_active == True
+        ).first()
+        admin_email = admin.email if admin else "suporte@example.com"
+        
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Usuário desativado. Entre em contato com o administrador."
+            detail=f"Sua conta está desativada. Entre em contato com o administrador: {admin_email}"
         )
     
     # Gerar tokens
@@ -103,9 +110,16 @@ async def login_json(
     
     # Verificar se está ativo
     if not user.is_active:
+        # Buscar email do admin para contato
+        admin = db.query(User).filter(
+            User.user_type == "admin",
+            User.is_active == True
+        ).first()
+        admin_email = admin.email if admin else "suporte@example.com"
+        
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Usuário desativado. Entre em contato com o administrador."
+            detail=f"Sua conta está desativada. Entre em contato com o administrador: {admin_email}"
         )
     
     # Gerar tokens

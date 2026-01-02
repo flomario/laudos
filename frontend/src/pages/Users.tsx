@@ -7,7 +7,13 @@ import {
     MagnifyingGlassIcon,
     PencilSquareIcon,
     TrashIcon,
-    XMarkIcon
+    XMarkIcon,
+    KeyIcon,
+    CheckCircleIcon,
+    ExclamationCircleIcon,
+    ExclamationTriangleIcon,
+    EyeIcon,
+    EyeSlashIcon
 } from '@heroicons/react/24/outline'
 
 interface User {
@@ -32,7 +38,7 @@ interface UserList {
 const userTypeLabels: Record<string, string> = {
     super: 'Super Admin',
     admin: 'Administrador',
-    user: 'Usuário'
+    user: 'Colaborador'
 }
 
 const userTypeBadges: Record<string, string> = {
@@ -45,7 +51,11 @@ export default function Users() {
     const [search, setSearch] = useState('')
     const [page, setPage] = useState(1)
     const [showModal, setShowModal] = useState(false)
+    const [showPasswordModal, setShowPasswordModal] = useState(false)
+    const [showDeleteModal, setShowDeleteModal] = useState(false)
     const [editingUser, setEditingUser] = useState<User | null>(null)
+    const [passwordUser, setPasswordUser] = useState<User | null>(null)
+    const [deletingUser, setDeletingUser] = useState<User | null>(null)
 
     const { user: currentUser } = useAuth()
     const queryClient = useQueryClient()
@@ -67,19 +77,60 @@ export default function Users() {
         }
     })
 
+    // ===== PERMISSÕES =====
+    const canEditUser = (targetUser: User): boolean => {
+        if (!currentUser) return false
+        // Super pode editar todos
+        if (currentUser.user_type === 'super') return true
+        // Admin pode editar colaboradores e a si mesmo
+        if (currentUser.user_type === 'admin') {
+            if (targetUser.user_type === 'user') return true
+            if (targetUser.id === currentUser.id) return true
+        }
+        // Colaborador só edita a si mesmo
+        if (targetUser.id === currentUser.id) return true
+        return false
+    }
+
+    const canDeleteUser = (targetUser: User): boolean => {
+        if (!currentUser) return false
+        if (targetUser.id === currentUser.id) return false // Não pode se auto-deletar
+        if (targetUser.user_type === 'super') return false // Não deletar super
+        if (currentUser.user_type === 'super') return true
+        if (currentUser.user_type === 'admin' && targetUser.user_type === 'user') return true
+        return false
+    }
+
+    const canChangePassword = (targetUser: User): boolean => {
+        if (!currentUser) return false
+        // Super pode alterar senha de todos
+        if (currentUser.user_type === 'super') return true
+        // Admin pode alterar senha de colaboradores e a própria
+        if (currentUser.user_type === 'admin') {
+            if (targetUser.user_type === 'user') return true
+            if (targetUser.id === currentUser.id) return true
+        }
+        // Colaborador só altera própria senha
+        if (targetUser.id === currentUser.id) return true
+        return false
+    }
+
     const handleDelete = (user: User) => {
-        if (user.id === currentUser?.id) {
-            alert('Você não pode excluir seu próprio usuário!')
-            return
-        }
-        if (confirm(`Deseja realmente desativar o usuário "${user.name}"?`)) {
-            deleteMutation.mutate(user.id)
-        }
+        if (!canDeleteUser(user)) return
+        setDeletingUser(user)
+        setShowDeleteModal(true)
     }
 
     const handleEdit = (user: User) => {
+        if (!canEditUser(user)) return
         setEditingUser(user)
         setShowModal(true)
+    }
+
+    const handlePassword = (user: User) => {
+        if (!canChangePassword(user)) return
+        setPasswordUser(user)
+        setShowPasswordModal(true)
     }
 
     const handleNew = () => {
@@ -179,23 +230,46 @@ export default function Users() {
                                             </span>
                                         </td>
                                         <td className="text-right">
-                                            {canEdit && (
-                                                <>
-                                                    <button
-                                                        onClick={() => handleEdit(user)}
-                                                        className="p-1.5 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded"
-                                                    >
-                                                        <PencilSquareIcon className="w-5 h-5" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleDelete(user)}
-                                                        className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded"
-                                                        disabled={user.id === currentUser?.id}
-                                                    >
-                                                        <TrashIcon className="w-5 h-5" />
-                                                    </button>
-                                                </>
-                                            )}
+                                            <div className="flex items-center justify-end gap-1">
+                                                {/* Botão Editar */}
+                                                <button
+                                                    onClick={() => handleEdit(user)}
+                                                    disabled={!canEditUser(user)}
+                                                    className={`p-1.5 rounded transition-colors ${canEditUser(user)
+                                                        ? 'text-gray-500 hover:text-primary-600 hover:bg-primary-50'
+                                                        : 'text-gray-300 cursor-not-allowed'
+                                                        }`}
+                                                    title={canEditUser(user) ? 'Editar' : 'Sem permissão'}
+                                                >
+                                                    <PencilSquareIcon className="w-5 h-5" />
+                                                </button>
+
+                                                {/* Botão Senha */}
+                                                <button
+                                                    onClick={() => handlePassword(user)}
+                                                    disabled={!canChangePassword(user)}
+                                                    className={`p-1.5 rounded transition-colors ${canChangePassword(user)
+                                                        ? 'text-gray-500 hover:text-amber-600 hover:bg-amber-50'
+                                                        : 'text-gray-300 cursor-not-allowed'
+                                                        }`}
+                                                    title={canChangePassword(user) ? 'Alterar Senha' : 'Sem permissão'}
+                                                >
+                                                    <KeyIcon className="w-5 h-5" />
+                                                </button>
+
+                                                {/* Botão Deletar */}
+                                                <button
+                                                    onClick={() => handleDelete(user)}
+                                                    disabled={!canDeleteUser(user)}
+                                                    className={`p-1.5 rounded transition-colors ${canDeleteUser(user)
+                                                        ? 'text-gray-500 hover:text-red-600 hover:bg-red-50'
+                                                        : 'text-gray-300 cursor-not-allowed'
+                                                        }`}
+                                                    title={canDeleteUser(user) ? 'Desativar' : 'Sem permissão'}
+                                                >
+                                                    <TrashIcon className="w-5 h-5" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))
@@ -230,7 +304,7 @@ export default function Users() {
                 )}
             </div>
 
-            {/* Modal */}
+            {/* User Modal */}
             {showModal && (
                 <UserModal
                     user={editingUser}
@@ -238,11 +312,31 @@ export default function Users() {
                     onClose={() => setShowModal(false)}
                 />
             )}
+
+            {/* Password Modal */}
+            {showPasswordModal && passwordUser && (
+                <PasswordModal
+                    user={passwordUser}
+                    onClose={() => setShowPasswordModal(false)}
+                />
+            )}
+
+            {/* Delete Confirmation Modal */}
+            {showDeleteModal && deletingUser && (
+                <DeleteModal
+                    user={deletingUser}
+                    onClose={() => setShowDeleteModal(false)}
+                    onConfirm={() => {
+                        deleteMutation.mutate(deletingUser.id)
+                        setShowDeleteModal(false)
+                    }}
+                />
+            )}
         </div>
     )
 }
 
-// Modal Component
+// ===== USER MODAL =====
 function UserModal({
     user,
     currentUserType,
@@ -258,10 +352,42 @@ function UserModal({
         email: user?.email || '',
         password: '',
         user_type: user?.user_type || 'user',
+        is_active: user?.is_active ?? true,
     })
     const [error, setError] = useState('')
+    const [showPassword, setShowPassword] = useState(false)
 
     const queryClient = useQueryClient()
+
+    // Buscar roles disponíveis (para saber se pode promover/rebaixar)
+    const { data: rolesData, isLoading: rolesLoading } = useQuery({
+        queryKey: ['available-roles'],
+        queryFn: async () => {
+            const response = await api.get('/api/users/available-roles')
+            return response.data as {
+                can_create_admin: boolean
+                can_create_user: boolean
+                has_admin: boolean
+                default_type: string
+            }
+        }
+        // Sempre busca (necessário para edição também)
+    })
+
+    // Atualizar tipo padrão quando carregar os roles
+    useState(() => {
+        if (!user && rolesData) {
+            setFormData(prev => ({
+                ...prev,
+                user_type: rolesData.default_type
+            }))
+        }
+    })
+
+    // Atualizar user_type quando rolesData carregar
+    if (!user && rolesData && formData.user_type !== rolesData.default_type && formData.user_type === 'user') {
+        setFormData(prev => ({ ...prev, user_type: rolesData.default_type }))
+    }
 
     const mutation = useMutation({
         mutationFn: async (data: any) => {
@@ -275,6 +401,7 @@ function UserModal({
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['users'] })
+            queryClient.invalidateQueries({ queryKey: ['available-roles'] })
             onClose()
         },
         onError: (err: any) => {
@@ -287,7 +414,11 @@ function UserModal({
         mutation.mutate(formData)
     }
 
-    const canCreateAdmin = currentUserType === 'super'
+    // Determinar opções disponíveis
+    const isNewUser = !user
+    const canSelectType = isNewUser && rolesData?.can_create_admin // Só pode escolher se pode criar admin
+    const showAdminOption = isNewUser && rolesData?.can_create_admin
+    const onlyCollaborator = isNewUser && rolesData?.has_admin && !rolesData?.can_create_admin
 
     return (
         <div className="modal-backdrop" onClick={onClose}>
@@ -348,28 +479,128 @@ function UserModal({
                                 <label className="form-label">
                                     Senha {user ? '(deixe vazio para manter)' : '*'}
                                 </label>
-                                <input
-                                    type="password"
-                                    className="form-input"
-                                    value={formData.password}
-                                    onChange={e => setFormData({ ...formData, password: e.target.value })}
-                                    required={!user}
-                                    minLength={6}
-                                />
+                                <div className="relative">
+                                    <input
+                                        type={showPassword ? 'text' : 'password'}
+                                        className="form-input pr-10"
+                                        value={formData.password}
+                                        onChange={e => setFormData({ ...formData, password: e.target.value })}
+                                        required={!user}
+                                        minLength={6}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword(!showPassword)}
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                                    >
+                                        {showPassword ? (
+                                            <EyeSlashIcon className="w-5 h-5" />
+                                        ) : (
+                                            <EyeIcon className="w-5 h-5" />
+                                        )}
+                                    </button>
+                                </div>
                             </div>
                             <div className="form-group">
                                 <label className="form-label">Tipo de Usuário</label>
-                                <select
-                                    className="form-select"
-                                    value={formData.user_type}
-                                    onChange={e => setFormData({ ...formData, user_type: e.target.value })}
-                                >
-                                    <option value="user">Usuário</option>
-                                    {canCreateAdmin && <option value="admin">Administrador</option>}
-                                    {canCreateAdmin && <option value="super">Super Admin</option>}
-                                </select>
+                                {rolesLoading && isNewUser ? (
+                                    <div className="form-input bg-gray-100 animate-pulse">Carregando...</div>
+                                ) : (
+                                    <select
+                                        className={`form-select ${!canSelectType && isNewUser ? 'bg-gray-100' : ''}`}
+                                        value={formData.user_type}
+                                        onChange={e => setFormData({ ...formData, user_type: e.target.value })}
+                                        disabled={!canSelectType && isNewUser}
+                                    >
+                                        {/* ===== MODO EDIÇÃO ===== */}
+                                        {user && (
+                                            <>
+                                                {/* Super Admin editando: mostra tipo atual, não pode mudar */}
+                                                {user.user_type === 'super' && (
+                                                    <option value="super">Super Admin</option>
+                                                )}
+
+                                                {/* Super Admin editando Admin: pode rebaixar a Colaborador */}
+                                                {user.user_type === 'admin' && currentUserType === 'super' && (
+                                                    <>
+                                                        <option value="admin">Administrador</option>
+                                                        <option value="user">Colaborador</option>
+                                                    </>
+                                                )}
+
+                                                {/* Admin editando a si mesmo: pode se rebaixar */}
+                                                {user.user_type === 'admin' && currentUserType === 'admin' && (
+                                                    <>
+                                                        <option value="admin">Administrador</option>
+                                                        <option value="user">Colaborador</option>
+                                                    </>
+                                                )}
+
+                                                {/* Super Admin editando Colaborador: pode promover a Admin (se não houver) */}
+                                                {user.user_type === 'user' && currentUserType === 'super' && (
+                                                    <>
+                                                        {rolesData?.can_create_admin && (
+                                                            <option value="admin">Administrador</option>
+                                                        )}
+                                                        <option value="user">Colaborador</option>
+                                                    </>
+                                                )}
+
+                                                {/* Admin editando Colaborador: não pode promover */}
+                                                {user.user_type === 'user' && currentUserType === 'admin' && (
+                                                    <option value="user">Colaborador</option>
+                                                )}
+                                            </>
+                                        )}
+
+                                        {/* ===== MODO CRIAÇÃO ===== */}
+                                        {!user && (
+                                            <>
+                                                {showAdminOption && <option value="admin">Administrador</option>}
+                                                <option value="user">Colaborador</option>
+                                            </>
+                                        )}
+                                    </select>
+                                )}
+                                {onlyCollaborator && (
+                                    <p className="text-xs text-gray-500 mt-1">
+                                        Já existe um administrador no sistema.
+                                    </p>
+                                )}
                             </div>
                         </div>
+
+                        {/* Toggle Ativo/Inativo - apenas para edição */}
+                        {user && (
+                            <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                                <div>
+                                    <label className="font-medium text-gray-900">Status da Conta</label>
+                                    <p className="text-sm text-gray-500">
+                                        {user.user_type === 'super'
+                                            ? 'Super Admin deve permanecer sempre ativo'
+                                            : formData.is_active
+                                                ? 'O usuário pode acessar o sistema'
+                                                : 'O usuário não pode fazer login'}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => user.user_type !== 'super' && setFormData(prev => ({ ...prev, is_active: !prev.is_active }))}
+                                    disabled={user.user_type === 'super'}
+                                    className={`relative inline-flex h-6 w-11 flex-shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 ${user.user_type === 'super'
+                                            ? 'bg-green-500 opacity-50 cursor-not-allowed'
+                                            : formData.is_active
+                                                ? 'bg-green-500 cursor-pointer'
+                                                : 'bg-gray-300 cursor-pointer'
+                                        }`}
+                                >
+                                    <span
+                                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${formData.is_active ? 'translate-x-5' : 'translate-x-0'
+                                            }`}
+                                    />
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     <div className="modal-footer">
@@ -389,3 +620,336 @@ function UserModal({
         </div>
     )
 }
+
+// ===== PASSWORD MODAL =====
+function PasswordModal({
+    user,
+    onClose
+}: {
+    user: User
+    onClose: () => void
+}) {
+    const [password, setPassword] = useState('')
+    const [confirmPassword, setConfirmPassword] = useState('')
+    const [includeSpecialChars, setIncludeSpecialChars] = useState(true)
+    const [error, setError] = useState('')
+    const [success, setSuccess] = useState(false)
+
+    const queryClient = useQueryClient()
+
+    const mutation = useMutation({
+        mutationFn: async () => {
+            return api.put(`/api/users/${user.id}/password`, { password })
+        },
+        onSuccess: () => {
+            setSuccess(true)
+            queryClient.invalidateQueries({ queryKey: ['users'] })
+            setTimeout(() => onClose(), 1500)
+        },
+        onError: (err: any) => {
+            setError(err.response?.data?.detail || 'Erro ao alterar senha')
+        }
+    })
+
+    // Calcular força da senha
+    const calculateStrength = (pwd: string): { score: number; label: string; color: string } => {
+        let score = 0
+        if (pwd.length >= 6) score += 1
+        if (pwd.length >= 10) score += 1
+        if (pwd.length >= 14) score += 1
+        if (/[a-z]/.test(pwd) && /[A-Z]/.test(pwd)) score += 1
+        if (/\d/.test(pwd)) score += 1
+        if (/[!@#$%^&*(),.?":{}|<>]/.test(pwd)) score += 1
+
+        if (score <= 2) return { score, label: 'Fraca', color: 'bg-red-500' }
+        if (score <= 4) return { score, label: 'Média', color: 'bg-yellow-500' }
+        return { score, label: 'Forte', color: 'bg-green-500' }
+    }
+
+    // Gerar senha forte
+    const generatePassword = () => {
+        const length = 16
+        const lowercase = 'abcdefghijklmnopqrstuvwxyz'
+        const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+        const numbers = '0123456789'
+        const special = '!@#$%^&*'
+
+        let chars = lowercase + uppercase + numbers
+        if (includeSpecialChars) chars += special
+
+        let pwd = ''
+        // Garantir pelo menos um de cada tipo
+        pwd += lowercase[Math.floor(Math.random() * lowercase.length)]
+        pwd += uppercase[Math.floor(Math.random() * uppercase.length)]
+        pwd += numbers[Math.floor(Math.random() * numbers.length)]
+        if (includeSpecialChars) {
+            pwd += special[Math.floor(Math.random() * special.length)]
+        }
+
+        // Preencher o resto
+        for (let i = pwd.length; i < length; i++) {
+            pwd += chars[Math.floor(Math.random() * chars.length)]
+        }
+
+        // Embaralhar
+        pwd = pwd.split('').sort(() => Math.random() - 0.5).join('')
+
+        setPassword(pwd)
+        setConfirmPassword(pwd)
+    }
+
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault()
+        setError('')
+
+        if (password.length < 6) {
+            setError('A senha deve ter no mínimo 6 caracteres')
+            return
+        }
+        if (password.length > 20) {
+            setError('A senha deve ter no máximo 20 caracteres')
+            return
+        }
+        if (password !== confirmPassword) {
+            setError('As senhas não conferem')
+            return
+        }
+        if (!/[a-zA-Z]/.test(password)) {
+            setError('A senha deve conter letras')
+            return
+        }
+        if (!/\d/.test(password)) {
+            setError('A senha deve conter números')
+            return
+        }
+
+        mutation.mutate()
+    }
+
+    const strength = calculateStrength(password)
+    const passwordsMatch = password === confirmPassword && password.length > 0
+
+    return (
+        <div className="modal-backdrop" onClick={onClose}>
+            <div className="modal max-w-md" onClick={e => e.stopPropagation()}>
+                <div className="modal-header">
+                    <h3 className="modal-title flex items-center gap-2">
+                        <KeyIcon className="w-5 h-5 text-amber-500" />
+                        Alterar Senha
+                    </h3>
+                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+                        <XMarkIcon className="w-6 h-6" />
+                    </button>
+                </div>
+
+                <form onSubmit={handleSubmit}>
+                    <div className="modal-body space-y-4">
+                        {success ? (
+                            <div className="flex flex-col items-center py-6">
+                                <CheckCircleIcon className="w-16 h-16 text-green-500 mb-4" />
+                                <p className="text-lg font-medium text-green-600">Senha alterada com sucesso!</p>
+                            </div>
+                        ) : (
+                            <>
+                                <div className="p-3 bg-blue-50 text-blue-700 text-sm rounded-lg">
+                                    Alterando senha de: <strong>{user.name}</strong>
+                                </div>
+
+                                {error && (
+                                    <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg flex items-center gap-2">
+                                        <ExclamationCircleIcon className="w-5 h-5" />
+                                        {error}
+                                    </div>
+                                )}
+
+                                <div className="form-group">
+                                    <label className="form-label">Nova Senha *</label>
+                                    <input
+                                        type="text"
+                                        className="form-input font-mono"
+                                        value={password}
+                                        onChange={e => setPassword(e.target.value)}
+                                        placeholder="6 a 20 caracteres"
+                                        required
+                                        minLength={6}
+                                        maxLength={20}
+                                    />
+
+                                    {/* Barra de força */}
+                                    {password && (
+                                        <div className="mt-2">
+                                            <div className="flex justify-between text-xs mb-1">
+                                                <span>Força: {strength.label}</span>
+                                                <span>{password.length}/20</span>
+                                            </div>
+                                            <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
+                                                <div
+                                                    className={`h-full transition-all ${strength.color}`}
+                                                    style={{ width: `${Math.min(100, (strength.score / 6) * 100)}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="form-group">
+                                    <label className="form-label">Confirmar Senha *</label>
+                                    <input
+                                        type="text"
+                                        className={`form-input font-mono ${confirmPassword && (passwordsMatch ? 'border-green-500' : 'border-red-500')
+                                            }`}
+                                        value={confirmPassword}
+                                        onChange={e => setConfirmPassword(e.target.value)}
+                                        placeholder="Repita a senha"
+                                        required
+                                    />
+                                    {confirmPassword && (
+                                        <p className={`text-xs mt-1 ${passwordsMatch ? 'text-green-600' : 'text-red-600'}`}>
+                                            {passwordsMatch ? '✓ Senhas conferem' : '✗ Senhas não conferem'}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div className="border-t pt-4">
+                                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={includeSpecialChars}
+                                            onChange={e => setIncludeSpecialChars(e.target.checked)}
+                                            className="form-checkbox"
+                                        />
+                                        Incluir caracteres especiais (!@#$%^&*)
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={generatePassword}
+                                        className="btn btn-secondary btn-sm w-full mt-3"
+                                    >
+                                        🎲 Gerar Senha Forte
+                                    </button>
+                                </div>
+                            </>
+                        )}
+                    </div>
+
+                    {!success && (
+                        <div className="modal-footer">
+                            <button type="button" onClick={onClose} className="btn btn-secondary">
+                                Cancelar
+                            </button>
+                            <button
+                                type="submit"
+                                className="btn btn-primary"
+                                disabled={mutation.isPending || !passwordsMatch}
+                            >
+                                {mutation.isPending ? 'Salvando...' : 'Alterar Senha'}
+                            </button>
+                        </div>
+                    )}
+                </form>
+            </div>
+        </div>
+    )
+}
+
+
+// ===== DELETE CONFIRMATION MODAL =====
+function DeleteModal({
+    user,
+    onClose,
+    onConfirm
+}: {
+    user: User
+    onClose: () => void
+    onConfirm: () => void
+}) {
+    const [confirmText, setConfirmText] = useState('')
+    const [isDeleting, setIsDeleting] = useState(false)
+
+    const isConfirmValid = confirmText === 'EXCLUIR'
+    const isSelfDelete = user.id === useAuth().user?.id
+
+    const handleConfirm = async () => {
+        if (!isConfirmValid) return
+        setIsDeleting(true)
+        onConfirm()
+    }
+
+    return (
+        <div className="modal-backdrop" onClick={onClose}>
+            <div className="modal max-w-md" onClick={e => e.stopPropagation()}>
+                <div className="modal-header bg-red-50">
+                    <h3 className="modal-title flex items-center gap-2 text-red-700">
+                        <ExclamationTriangleIcon className="w-6 h-6" />
+                        Confirmar Exclusão
+                    </h3>
+                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+                        <XMarkIcon className="w-6 h-6" />
+                    </button>
+                </div>
+
+                <div className="modal-body">
+                    <div className="text-center mb-6">
+                        <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <TrashIcon className="w-8 h-8 text-red-600" />
+                        </div>
+                        <h4 className="text-lg font-semibold text-gray-900 mb-2">
+                            {isSelfDelete ? 'Excluir sua conta?' : `Excluir ${user.name}?`}
+                        </h4>
+                        <p className="text-gray-600 text-sm">
+                            {isSelfDelete ? (
+                                <>
+                                    <strong className="text-red-600">Atenção!</strong> Você está prestes a excluir
+                                    <strong> sua própria conta</strong>. Após a exclusão, você será deslogado
+                                    e não poderá mais acessar o sistema.
+                                </>
+                            ) : (
+                                <>
+                                    Esta ação irá desativar o usuário <strong>{user.name}</strong>.
+                                    O usuário não conseguirá mais acessar o sistema.
+                                </>
+                            )}
+                        </p>
+                    </div>
+
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">
+                        <p className="text-amber-800 text-sm">
+                            <strong>Importante:</strong> Os laudos, registros e todo o histórico de trabalho
+                            permanecerão salvos no sistema. Esta ação afeta apenas o acesso ao login.
+                        </p>
+                    </div>
+
+                    <div className="form-group">
+                        <label className="form-label text-sm">
+                            Digite <strong className="text-red-600 font-mono">EXCLUIR</strong> para confirmar:
+                        </label>
+                        <input
+                            type="text"
+                            className={`form-input text-center font-mono text-lg tracking-widest ${confirmText && (isConfirmValid ? 'border-green-500 bg-green-50' : 'border-red-300')
+                                }`}
+                            value={confirmText}
+                            onChange={e => setConfirmText(e.target.value.toUpperCase())}
+                            placeholder="EXCLUIR"
+                            autoFocus
+                        />
+                    </div>
+                </div>
+
+                <div className="modal-footer">
+                    <button type="button" onClick={onClose} className="btn btn-secondary">
+                        Cancelar
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleConfirm}
+                        className="btn bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        disabled={!isConfirmValid || isDeleting}
+                    >
+                        {isDeleting ? 'Excluindo...' : 'Confirmar Exclusão'}
+                    </button>
+                </div>
+            </div>
+        </div>
+    )
+}
+

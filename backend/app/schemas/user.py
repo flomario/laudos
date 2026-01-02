@@ -77,3 +77,9 @@ class UserList(BaseModel):
     page: int
     per_page: int
     pages: int
+
+
+class PasswordChange(BaseModel):
+    """Schema para alteração de senha."""
+    password: str = Field(..., min_length=6, max_length=20)
+
