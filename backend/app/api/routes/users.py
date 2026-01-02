@@ -12,7 +12,7 @@ from app.db.database import get_db
 from app.core.security import get_password_hash
 from app.core.deps import get_current_user, get_current_super_or_admin
 from app.models import User, UserType
-from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserList
+from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserList, PasswordChange
 
 router = APIRouter(prefix="/users", tags=["Usuários"])
 
@@ -365,7 +365,7 @@ async def delete_user(
 @router.put("/{user_id}/password")
 async def change_user_password(
     user_id: int,
-    data: "PasswordChange",
+    data: PasswordChange,
     current_user: User = Depends(get_current_super_or_admin),
     db: Session = Depends(get_db)
 ):
@@ -376,8 +376,6 @@ async def change_user_password(
     - Senha deve ter 6-20 caracteres
     - Mesmas regras de permissão que edição de usuário
     """
-    from app.schemas.user import PasswordChange  # Import local para evitar circular
-    
     user = db.query(User).filter(User.id == user_id).first()
     
     if not user:
@@ -418,7 +416,7 @@ async def change_user_password(
 @router.post("/{user_id}/send-password-email")
 async def send_password_email(
     user_id: int,
-    data: "PasswordChange",  # Body com password
+    data: PasswordChange,  # Body com password
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -427,7 +425,6 @@ async def send_password_email(
     Apenas Super Admin ou Admin pode enviar.
     """
     from app.services.email import email_service
-    from app.schemas.user import PasswordChange  # Import local
     
     password = data.password  # Pegar do body
     
