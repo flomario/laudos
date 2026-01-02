@@ -1,0 +1,227 @@
+"""
+LAUDSIS - Authentication Routes
+Rotas de autenticação: login, logout, refresh, me
+"""
+
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.core.security import (
+    verify_password, 
+    get_password_hash,
+    create_access_token, 
+    create_refresh_token,
+    decode_token
+)
+from app.core.deps import get_current_user
+from app.models import User
+from app.schemas.auth import (
+    LoginRequest,
+    LoginResponse,
+    RefreshTokenRequest,
+    Token,
+    ChangePasswordRequest,
+    UserResponse
+)
+
+router = APIRouter(prefix="/auth", tags=["Autenticação"])
+
+
+@router.post("/login", response_model=Token)
+async def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db)
+):
+    """
+    Autenticação do usuário (OAuth2 form).
+    
+    Retorna tokens JWT (access e refresh).
+    Use este endpoint com o Swagger Authorize.
+    """
+    # Buscar usuário por username ou email
+    user = db.query(User).filter(
+        (User.username == form_data.username) | 
+        (User.email == form_data.username)
+    ).first()
+    
+    # Verificar se existe e senha está correta
+    if not user or not verify_password(form_data.password, user.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuário ou senha incorretos",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    # Verificar se está ativo
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Usuário desativado. Entre em contato com o administrador."
+        )
+    
+    # Gerar tokens
+    access_token = create_access_token(data={"sub": str(user.id)})
+    refresh_token = create_refresh_token(data={"sub": str(user.id)})
+    
+    # Atualizar último login
+    user.last_login = datetime.utcnow()
+    db.commit()
+    
+    return Token(
+        access_token=access_token,
+        refresh_token=refresh_token
+    )
+
+
+@router.post("/login/json", response_model=LoginResponse)
+async def login_json(
+    credentials: LoginRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Autenticação do usuário (JSON).
+    
+    Retorna tokens JWT e dados completos do usuário.
+    Use este endpoint para chamadas de API.
+    """
+    # Buscar usuário por username ou email
+    user = db.query(User).filter(
+        (User.username == credentials.username) | 
+        (User.email == credentials.username)
+    ).first()
+    
+    # Verificar se existe e senha está correta
+    if not user or not verify_password(credentials.password, user.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuário ou senha incorretos",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    # Verificar se está ativo
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Usuário desativado. Entre em contato com o administrador."
+        )
+    
+    # Gerar tokens
+    access_token = create_access_token(data={"sub": str(user.id)})
+    refresh_token = create_refresh_token(data={"sub": str(user.id)})
+    
+    # Atualizar último login
+    user.last_login = datetime.utcnow()
+    db.commit()
+    
+    return LoginResponse(
+        user=UserResponse.model_validate(user),
+        access_token=access_token,
+        refresh_token=refresh_token,
+        must_change_password=user.must_change_password
+    )
+
+
+@router.post("/refresh", response_model=Token)
+async def refresh_token(
+    request: RefreshTokenRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Atualiza o access token usando o refresh token.
+    """
+    # Decodificar refresh token
+    payload = decode_token(request.refresh_token)
+    
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token de refresh inválido ou expirado"
+        )
+    
+    # Verificar tipo do token
+    if payload.get("type") != "refresh":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido"
+        )
+    
+    # Buscar usuário
+    user_id = payload.get("sub")
+    user = db.query(User).filter(User.id == int(user_id)).first()
+    
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuário não encontrado ou desativado"
+        )
+    
+    # Gerar novos tokens
+    new_access_token = create_access_token(data={"sub": str(user.id)})
+    new_refresh_token = create_refresh_token(data={"sub": str(user.id)})
+    
+    return Token(
+        access_token=new_access_token,
+        refresh_token=new_refresh_token
+    )
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: User = Depends(get_current_user)):
+    """
+    Retorna os dados do usuário autenticado.
+    """
+    return UserResponse.model_validate(current_user)
+
+
+@router.post("/change-password")
+async def change_password(
+    request: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Troca a senha do usuário autenticado.
+    """
+    # Verificar senha atual
+    if not verify_password(request.current_password, current_user.password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Senha atual incorreta"
+        )
+    
+    # Verificar se novas senhas coincidem
+    if request.new_password != request.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="As senhas não coincidem"
+        )
+    
+    # Verificar tamanho mínimo
+    if len(request.new_password) < 6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A senha deve ter no mínimo 6 caracteres"
+        )
+    
+    # Atualizar senha
+    current_user.password = get_password_hash(request.new_password)
+    current_user.must_change_password = False
+    db.commit()
+    
+    return {"message": "Senha alterada com sucesso"}
+
+
+@router.post("/logout")
+async def logout(current_user: User = Depends(get_current_user)):
+    """
+    Logout do usuário.
+    
+    Nota: Com JWT, o logout é feito no cliente removendo o token.
+    Este endpoint existe para compatibilidade e logging.
+    """
+    # Em uma implementação mais robusta, poderíamos adicionar
+    # o token a uma blacklist no Redis
+    return {"message": "Logout realizado com sucesso"}

@@ -1,0 +1,27 @@
+# LAUDSIS Backend - Docker Ignore
+.git
+.gitignore
+.env
+.env.local
+.env.development
+*.pyc
+__pycache__
+*.pyo
+*.pyd
+.Python
+*.so
+.coverage
+htmlcov
+.pytest_cache
+.mypy_cache
+.venv
+venv
+env
+*.egg-info
+dist
+build
+*.log
+uploads/*
+!uploads/.gitkeep
+.DS_Store
+Thumbs.db

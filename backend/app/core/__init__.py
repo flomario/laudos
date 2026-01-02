@@ -1,0 +1,1 @@
+# LAUDSIS Core Module

@@ -1,0 +1,98 @@
+"""
+LAUDSIS - Animal Schemas
+Schemas Pydantic para animais
+"""
+
+from pydantic import BaseModel, Field
+from typing import Optional
+from datetime import datetime, date
+
+
+class AnimalBase(BaseModel):
+    """Base para schemas de animal."""
+    name: str = Field(..., min_length=1, max_length=100)
+    species_id: int
+    breed_id: Optional[int] = None
+    tutor_id: Optional[int] = None
+    gender: str = "U"  # M, F, U
+    birth_date: Optional[date] = None
+    weight: Optional[float] = None
+    color: Optional[str] = None
+    microchip: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class AnimalCreate(AnimalBase):
+    """Schema para criação de animal."""
+    pass
+
+
+class AnimalUpdate(BaseModel):
+    """Schema para atualização de animal."""
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    species_id: Optional[int] = None
+    breed_id: Optional[int] = None
+    tutor_id: Optional[int] = None
+    gender: Optional[str] = None
+    birth_date: Optional[date] = None
+    weight: Optional[float] = None
+    color: Optional[str] = None
+    microchip: Optional[str] = None
+    notes: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class AnimalResponse(BaseModel):
+    """Schema de resposta com dados do animal."""
+    id: int
+    name: str
+    species_id: int
+    breed_id: Optional[int] = None
+    tutor_id: Optional[int] = None
+    gender: str
+    birth_date: Optional[date] = None
+    weight: Optional[float] = None
+    color: Optional[str] = None
+    microchip: Optional[str] = None
+    notes: Optional[str] = None
+    is_active: bool
+    deceased_at: Optional[datetime] = None
+    clinic_id: int
+    created_by: Optional[int] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class AnimalWithRelations(AnimalResponse):
+    """Schema de resposta com relações."""
+    species_name: Optional[str] = None
+    breed_name: Optional[str] = None
+    tutor_name: Optional[str] = None
+
+
+class AnimalList(BaseModel):
+    """Schema para listagem paginada de animais."""
+    items: list[AnimalResponse]
+    total: int
+    page: int
+    per_page: int
+    pages: int
+
+
+class AnimalLogResponse(BaseModel):
+    """Schema para log de alteração."""
+    id: int
+    animal_id: int
+    user_id: Optional[int] = None
+    user_name: Optional[str] = None
+    action: str
+    field_name: Optional[str] = None
+    old_value: Optional[str] = None
+    new_value: Optional[str] = None
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True

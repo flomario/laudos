@@ -1,0 +1,18 @@
+# Ignorar pastas antigas/docs
+00-prompts/
+01-laravel-reference/
+02-implementacao/
+
+# Ignorar arquivos de sistema/editor
+.idea/
+.vscode/
+*.log
+__pycache__/
+
+# Ignorar arquivos de ambiente e build (segurança!)
+.env
+backend/.env
+backend/venv/
+frontend/node_modules/
+frontend/dist/
+frontend/.env

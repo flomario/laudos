@@ -1,0 +1,13 @@
+# LAUDSIS Frontend - Docker Ignore
+node_modules
+dist
+.git
+.gitignore
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.local
+.env.development
+coverage
+.nyc_output
