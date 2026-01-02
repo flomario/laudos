@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './stores/auth'
 import Layout from './components/Layout'
+import ForceChangePasswordModal from './components/ForceChangePasswordModal'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Laudos from './pages/Laudos'
@@ -22,29 +23,35 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 function App() {
     return (
-        <Routes>
-            {/* Public routes */}
-            <Route path="/login" element={<Login />} />
+        <>
+            {/* Modal de troca de senha obrigatória */}
+            <ForceChangePasswordModal />
 
-            {/* Protected routes */}
-            <Route path="/" element={
-                <ProtectedRoute>
-                    <Layout />
-                </ProtectedRoute>
-            }>
-                <Route index element={<Navigate to="/dashboard" replace />} />
-                <Route path="dashboard" element={<Dashboard />} />
-                <Route path="laudos" element={<Laudos />} />
-                <Route path="animals" element={<Animals />} />
-                <Route path="tutors" element={<Tutors />} />
-                <Route path="users" element={<Users />} />
-                <Route path="settings" element={<Settings />} />
-            </Route>
+            <Routes>
+                {/* Public routes */}
+                <Route path="/login" element={<Login />} />
 
-            {/* Catch all */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+                {/* Protected routes */}
+                <Route path="/" element={
+                    <ProtectedRoute>
+                        <Layout />
+                    </ProtectedRoute>
+                }>
+                    <Route index element={<Navigate to="/dashboard" replace />} />
+                    <Route path="dashboard" element={<Dashboard />} />
+                    <Route path="laudos" element={<Laudos />} />
+                    <Route path="animals" element={<Animals />} />
+                    <Route path="tutors" element={<Tutors />} />
+                    <Route path="users" element={<Users />} />
+                    <Route path="settings" element={<Settings />} />
+                </Route>
+
+                {/* Catch all */}
+                <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+        </>
     )
 }
 
 export default App
+

@@ -407,7 +407,11 @@ async def change_user_password(
     
     # Atualizar senha
     user.password = get_password_hash(data.password)
-    user.must_change_password = False  # Resetar flag
+    # Se admin/super está alterando senha de OUTRO usuário, forçar troca no próximo login
+    if user.id != current_user.id:
+        user.must_change_password = True
+    else:
+        user.must_change_password = False
     db.commit()
     
     return {"message": "Senha alterada com sucesso"}
