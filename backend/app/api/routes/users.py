@@ -414,3 +414,69 @@ async def change_user_password(
     
     return {"message": "Senha alterada com sucesso"}
 
+
+@router.post("/{user_id}/send-password-email")
+async def send_password_email(
+    user_id: int,
+    password: str,  # Query parameter
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Envia a senha gerada por email para o usuário.
+    Apenas Super Admin ou Admin pode enviar.
+    """
+    from app.services.email import email_service
+    
+    # Verificar se email está configurado
+    if not email_service.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Serviço de email não configurado. Configure MAIL_USERNAME e MAIL_PASSWORD."
+        )
+    
+    # Apenas Super ou Admin
+    if current_user.user_type not in [UserType.SUPER, UserType.ADMIN]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Acesso negado"
+        )
+    
+    # Buscar usuário
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado"
+        )
+    
+    # Admin só pode enviar para colaboradores da mesma clínica
+    if current_user.user_type == UserType.ADMIN:
+        if user.user_type in [UserType.SUPER, UserType.ADMIN] and user.id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Você não pode enviar email para este usuário"
+            )
+    
+    # Verificar se usuário tem email
+    if not user.email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Usuário não possui email cadastrado"
+        )
+    
+    # Enviar email
+    success = email_service.send_password_email(
+        to_email=user.email,
+        user_name=user.name,
+        password=password
+    )
+    
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Falha ao enviar email. Verifique as configurações de SMTP."
+        )
+    
+    return {"message": f"Senha enviada com sucesso para {user.email}"}
+
