@@ -728,7 +728,7 @@ function PasswordModal({
 
             // 2. Enviar por email (ignora erros de email para não bloquear)
             try {
-                await api.post(`/api/users/${user.id}/send-password-email?password=${encodeURIComponent(password)}`)
+                await api.post(`/api/users/${user.id}/send-password-email`, { password })
                 setEmailSent(true)
             } catch (e) {
                 console.warn('Email não enviado:', e)

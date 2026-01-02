@@ -418,7 +418,7 @@ async def change_user_password(
 @router.post("/{user_id}/send-password-email")
 async def send_password_email(
     user_id: int,
-    password: str,  # Query parameter
+    data: "PasswordChange",  # Body com password
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -427,6 +427,9 @@ async def send_password_email(
     Apenas Super Admin ou Admin pode enviar.
     """
     from app.services.email import email_service
+    from app.schemas.user import PasswordChange  # Import local
+    
+    password = data.password  # Pegar do body
     
     # Verificar se email está configurado
     if not email_service.is_configured():
