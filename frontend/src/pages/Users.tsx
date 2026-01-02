@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
 import { useAuth } from '../stores/auth'
@@ -13,7 +13,9 @@ import {
     ExclamationCircleIcon,
     ExclamationTriangleIcon,
     EyeIcon,
-    EyeSlashIcon
+    EyeSlashIcon,
+    ChevronUpIcon,
+    ChevronDownIcon
 } from '@heroicons/react/24/outline'
 
 interface User {
@@ -57,6 +59,10 @@ export default function Users() {
     const [passwordUser, setPasswordUser] = useState<User | null>(null)
     const [deletingUser, setDeletingUser] = useState<User | null>(null)
 
+    // Sorting state (only affects collaborators)
+    const [sortField, setSortField] = useState<'name' | 'username' | 'email' | 'is_active'>('name')
+    const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
+
     const { user: currentUser } = useAuth()
     const queryClient = useQueryClient()
 
@@ -76,6 +82,62 @@ export default function Users() {
             queryClient.invalidateQueries({ queryKey: ['users'] })
         }
     })
+
+    // ===== ORDENAÇÃO =====
+    const handleSort = (field: 'name' | 'username' | 'email' | 'is_active') => {
+        if (sortField === field) {
+            setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')
+        } else {
+            setSortField(field)
+            setSortDirection('asc')
+        }
+    }
+
+    const sortedUsers = useMemo(() => {
+        if (!data?.items) return []
+
+        // Separar usuários por tipo
+        const superUsers = data.items.filter(u => u.user_type === 'super')
+        const adminUsers = data.items.filter(u => u.user_type === 'admin')
+        const collaborators = data.items.filter(u => u.user_type === 'user')
+
+        // Ordenar apenas colaboradores
+        const sortedCollaborators = [...collaborators].sort((a, b) => {
+            let aValue: string | boolean
+            let bValue: string | boolean
+
+            if (sortField === 'is_active') {
+                // Para status: ativo (true) vem primeiro em 'asc'
+                aValue = a.is_active
+                bValue = b.is_active
+                if (sortDirection === 'asc') {
+                    return aValue === bValue ? 0 : aValue ? -1 : 1
+                } else {
+                    return aValue === bValue ? 0 : aValue ? 1 : -1
+                }
+            } else {
+                aValue = (a[sortField] || '').toLowerCase()
+                bValue = (b[sortField] || '').toLowerCase()
+                if (sortDirection === 'asc') {
+                    return aValue.localeCompare(bValue)
+                } else {
+                    return bValue.localeCompare(aValue)
+                }
+            }
+        })
+
+        // Super e Admin primeiro (fixos), depois colaboradores ordenados
+        return [...superUsers, ...adminUsers, ...sortedCollaborators]
+    }, [data?.items, sortField, sortDirection])
+
+    const SortIcon = ({ field }: { field: 'name' | 'username' | 'email' | 'is_active' }) => {
+        if (sortField !== field) {
+            return <span className="ml-1 text-gray-300">⇅</span>
+        }
+        return sortDirection === 'asc'
+            ? <ChevronUpIcon className="w-4 h-4 ml-1 inline" />
+            : <ChevronDownIcon className="w-4 h-4 ml-1 inline" />
+    }
 
     // ===== PERMISSÕES =====
     const canEditUser = (targetUser: User): boolean => {
@@ -175,11 +237,31 @@ export default function Users() {
                     <table className="table">
                         <thead>
                             <tr>
-                                <th>Nome</th>
-                                <th>Usuário</th>
-                                <th>Email</th>
+                                <th
+                                    className="cursor-pointer hover:bg-gray-100 select-none"
+                                    onClick={() => handleSort('name')}
+                                >
+                                    Nome <SortIcon field="name" />
+                                </th>
+                                <th
+                                    className="cursor-pointer hover:bg-gray-100 select-none"
+                                    onClick={() => handleSort('username')}
+                                >
+                                    Usuário <SortIcon field="username" />
+                                </th>
+                                <th
+                                    className="cursor-pointer hover:bg-gray-100 select-none"
+                                    onClick={() => handleSort('email')}
+                                >
+                                    Email <SortIcon field="email" />
+                                </th>
                                 <th>Tipo</th>
-                                <th>Status</th>
+                                <th
+                                    className="cursor-pointer hover:bg-gray-100 select-none"
+                                    onClick={() => handleSort('is_active')}
+                                >
+                                    Status <SortIcon field="is_active" />
+                                </th>
                                 <th className="text-right">Ações</th>
                             </tr>
                         </thead>
@@ -195,14 +277,14 @@ export default function Users() {
                                         <td><div className="skeleton h-4 w-16 ml-auto" /></td>
                                     </tr>
                                 ))
-                            ) : data?.items.length === 0 ? (
+                            ) : sortedUsers.length === 0 ? (
                                 <tr>
                                     <td colSpan={6} className="text-center py-8 text-gray-500">
                                         Nenhum usuário encontrado
                                     </td>
                                 </tr>
                             ) : (
-                                data?.items.map((user) => (
+                                sortedUsers.map((user) => (
                                     <tr key={user.id}>
                                         <td className="font-medium">
                                             <div className="flex items-center gap-3">
@@ -588,10 +670,10 @@ function UserModal({
                                     onClick={() => user.user_type !== 'super' && setFormData(prev => ({ ...prev, is_active: !prev.is_active }))}
                                     disabled={user.user_type === 'super'}
                                     className={`relative inline-flex h-6 w-11 flex-shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 ${user.user_type === 'super'
-                                            ? 'bg-green-500 opacity-50 cursor-not-allowed'
-                                            : formData.is_active
-                                                ? 'bg-green-500 cursor-pointer'
-                                                : 'bg-gray-300 cursor-pointer'
+                                        ? 'bg-green-500 opacity-50 cursor-not-allowed'
+                                        : formData.is_active
+                                            ? 'bg-green-500 cursor-pointer'
+                                            : 'bg-gray-300 cursor-pointer'
                                         }`}
                                 >
                                     <span
