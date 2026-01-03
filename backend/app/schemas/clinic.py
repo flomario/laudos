@@ -18,6 +18,7 @@ class ClinicBase(BaseModel):
     phone: Optional[str] = None
     email: Optional[EmailStr] = None
     is_active: bool = True
+    is_main: bool = False
 
 
 class ClinicCreate(ClinicBase):
@@ -35,6 +36,7 @@ class ClinicUpdate(BaseModel):
     phone: Optional[str] = None
     email: Optional[EmailStr] = None
     is_active: Optional[bool] = None
+    is_main: Optional[bool] = None
 
 
 class ClinicResponse(BaseModel):
@@ -48,6 +50,8 @@ class ClinicResponse(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     is_active: bool
+    is_main: bool
+    user_count: int = 0  # Quantidade de usuários vinculados
     created_at: datetime
     updated_at: datetime
     

@@ -5,8 +5,10 @@ import {
     UserGroupIcon,
     HeartIcon,
     UsersIcon,
+    BuildingOffice2Icon,
     Cog6ToothIcon
 } from '@heroicons/react/24/outline'
+import { useAuth } from '../stores/auth'
 
 const navigation = [
     { name: 'Dashboard', href: '/dashboard', icon: HomeIcon },
@@ -14,9 +16,19 @@ const navigation = [
     { name: 'Animais', href: '/animals', icon: HeartIcon },
     { name: 'Tutores', href: '/tutors', icon: UserGroupIcon },
     { name: 'Usuários', href: '/users', icon: UsersIcon },
+    { name: 'Clínicas', href: '/clinics', icon: BuildingOffice2Icon, adminOrSuper: true },
 ]
 
 export default function Sidebar() {
+    const { user } = useAuth()
+    const isSuper = user?.user_type === 'super'
+    const isAdmin = user?.user_type === 'admin'
+
+    // Filtrar itens do menu baseado nas permissões
+    const filteredNavigation = navigation.filter(item =>
+        !item.adminOrSuper || isSuper || isAdmin
+    )
+
     return (
         <aside className="sidebar">
             {/* Logo */}
@@ -32,7 +44,7 @@ export default function Sidebar() {
 
             {/* Navigation */}
             <nav className="px-4 py-6 space-y-1">
-                {navigation.map((item) => (
+                {filteredNavigation.map((item) => (
                     <NavLink
                         key={item.name}
                         to={item.href}
@@ -56,3 +68,4 @@ export default function Sidebar() {
         </aside>
     )
 }
+

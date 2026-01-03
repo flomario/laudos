@@ -60,6 +60,7 @@ class UserResponse(BaseModel):
     cnpj: Optional[str] = None
     crmv: Optional[str] = None
     clinic_id: Optional[int] = None
+    clinic_name: Optional[str] = None  # Nome da clínica vinculada
     is_active: bool
     must_change_password: bool
     last_login: Optional[datetime] = None

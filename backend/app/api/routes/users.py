@@ -46,6 +46,47 @@ async def get_available_roles(
     }
 
 
+@router.get("/check-unique")
+async def check_user_unique(
+    field: str = Query(..., description="Campo a verificar: username, email, phone, cpf, cnpj, crmv"),
+    value: str = Query(..., description="Valor a verificar"),
+    exclude_id: Optional[int] = Query(None, description="ID do usuário a excluir da verificação (para edição)"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Verifica se um valor já está em uso por outro usuário.
+    Retorna { "exists": true/false }
+    """
+    if not value or not value.strip():
+        return {"exists": False}
+    
+    value = value.strip()
+    
+    # Mapear campo para coluna
+    field_map = {
+        "username": User.username,
+        "email": User.email,
+        "phone": User.phone,
+        "cpf": User.cpf,
+        "cnpj": User.cnpj,
+        "crmv": User.crmv
+    }
+    
+    if field not in field_map:
+        raise HTTPException(status_code=400, detail=f"Campo inválido: {field}")
+    
+    column = field_map[field]
+    query = db.query(User).filter(column == value)
+    
+    # Excluir usuário atual da verificação (para edição)
+    if exclude_id:
+        query = query.filter(User.id != exclude_id)
+    
+    exists = query.first() is not None
+    return {"exists": exists}
+
+
 @router.get("", response_model=UserList)
 async def list_users(
     page: int = Query(1, ge=1),
@@ -54,27 +95,36 @@ async def list_users(
     is_active: Optional[bool] = None,
     user_type: Optional[str] = None,
     clinic_id: Optional[int] = None,
-    current_user: User = Depends(get_current_super_or_admin),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Lista usuários com paginação e filtros.
     
-    Apenas super admins e admins podem acessar.
+    Permissões:
     - Super: vê todos os usuários
     - Admin: vê apenas usuários da sua clínica
+    - Colaborador: vê apenas colaboradores da mesma clínica (não vê admin/super)
     """
     query = db.query(User)
     
-    # Regra: Não-super não vê super admin na lista
-    if current_user.user_type != UserType.SUPER:
-        query = query.filter(User.user_type != UserType.SUPER)
-    
-    # Filtro por clínica (admin só vê sua clínica)
-    if current_user.user_type == UserType.ADMIN:
-        query = query.filter(User.clinic_id == current_user.clinic_id)
-    elif clinic_id:
-        query = query.filter(User.clinic_id == clinic_id)
+    # Regras de visibilidade baseadas no tipo do usuário atual
+    if current_user.user_type == UserType.USER:
+        # Colaborador: só vê outros colaboradores da mesma clínica
+        query = query.filter(
+            User.user_type == UserType.USER,
+            User.clinic_id == current_user.clinic_id
+        )
+    elif current_user.user_type == UserType.ADMIN:
+        # Admin: vê todos da sua clínica, mas não vê super
+        query = query.filter(
+            User.user_type != UserType.SUPER,
+            User.clinic_id == current_user.clinic_id
+        )
+    else:
+        # Super: vê todos
+        if clinic_id:
+            query = query.filter(User.clinic_id == clinic_id)
     
     # Filtro por busca
     if search:
@@ -110,7 +160,12 @@ async def list_users(
     users = query.order_by(user_type_order, User.name).offset(offset).limit(per_page).all()
     
     return UserList(
-        items=[UserResponse.model_validate(u) for u in users],
+        items=[
+            UserResponse(
+                **{k: v for k, v in u.__dict__.items() if not k.startswith('_')},
+                clinic_name=u.clinic.name if u.clinic else None
+            ) for u in users
+        ],
         total=total,
         page=page,
         per_page=per_page,

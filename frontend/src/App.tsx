@@ -8,6 +8,7 @@ import Laudos from './pages/Laudos'
 import Animals from './pages/Animals'
 import Tutors from './pages/Tutors'
 import Users from './pages/Users'
+import Clinics from './pages/Clinics'
 import Settings from './pages/Settings'
 
 // Protected Route wrapper
@@ -43,6 +44,7 @@ function App() {
                     <Route path="animals" element={<Animals />} />
                     <Route path="tutors" element={<Tutors />} />
                     <Route path="users" element={<Users />} />
+                    <Route path="clinics" element={<Clinics />} />
                     <Route path="settings" element={<Settings />} />
                 </Route>
 

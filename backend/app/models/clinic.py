@@ -30,6 +30,7 @@ class Clinic(BaseModel):
     
     # Status
     is_active = Column(Boolean, default=True, index=True)
+    is_main = Column(Boolean, default=False, index=True)  # Clínica principal
     
     def __repr__(self):
         return f"<Clinic(id={self.id}, name='{self.name}')>"

@@ -23,9 +23,15 @@ interface User {
     name: string
     username: string
     email: string
+    phone: string | null
     user_type: string
+    person_type: string
+    cpf: string | null
+    cnpj: string | null
+    crmv: string | null
     is_active: boolean
     clinic_id: number | null
+    clinic_name: string | null
     created_at: string
 }
 
@@ -47,6 +53,100 @@ const userTypeBadges: Record<string, string> = {
     super: 'badge-danger',
     admin: 'badge-warning',
     user: 'badge-info'
+}
+
+interface Clinic {
+    id: number
+    name: string
+    is_active: boolean
+}
+
+// Lista de UFs para CRMV
+const UF_LIST = [
+    'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS',
+    'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC',
+    'SP', 'SE', 'TO'
+]
+
+// Formatação de telefone (10 ou 11 dígitos)
+const formatPhone = (value: string): string => {
+    const numbers = value.replace(/\D/g, '')
+    if (numbers.length <= 10) {
+        return numbers
+            .replace(/^(\d{2})(\d)/, '($1) $2')
+            .replace(/(\d{4})(\d)/, '$1-$2')
+            .slice(0, 14)
+    } else {
+        return numbers
+            .replace(/^(\d{2})(\d)/, '($1) $2')
+            .replace(/(\d{5})(\d)/, '$1-$2')
+            .slice(0, 15)
+    }
+}
+
+// Formatação de CPF
+const formatCPF = (value: string): string => {
+    const numbers = value.replace(/\D/g, '')
+    return numbers
+        .replace(/(\d{3})(\d)/, '$1.$2')
+        .replace(/(\d{3})(\d)/, '$1.$2')
+        .replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+        .slice(0, 14)
+}
+
+// Validação de CPF
+const validateCPF = (cpf: string): boolean => {
+    const numbers = cpf.replace(/\D/g, '')
+    if (numbers.length !== 11) return false
+    if (/^(\d)\1+$/.test(numbers)) return false
+
+    let sum = 0
+    for (let i = 0; i < 9; i++) sum += parseInt(numbers[i]) * (10 - i)
+    let remainder = (sum * 10) % 11
+    if (remainder === 10 || remainder === 11) remainder = 0
+    if (remainder !== parseInt(numbers[9])) return false
+
+    sum = 0
+    for (let i = 0; i < 10; i++) sum += parseInt(numbers[i]) * (11 - i)
+    remainder = (sum * 10) % 11
+    if (remainder === 10 || remainder === 11) remainder = 0
+    return remainder === parseInt(numbers[10])
+}
+
+// Formatação de CNPJ
+const formatCNPJ = (value: string): string => {
+    const numbers = value.replace(/\D/g, '')
+    return numbers
+        .replace(/^(\d{2})(\d)/, '$1.$2')
+        .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+        .replace(/\.(\d{3})(\d)/, '.$1/$2')
+        .replace(/(\d{4})(\d)/, '$1-$2')
+        .slice(0, 18)
+}
+
+// Validação de CNPJ
+const validateCNPJ = (cnpj: string): boolean => {
+    const numbers = cnpj.replace(/\D/g, '')
+    if (numbers.length !== 14) return false
+    if (/^(\d)\1+$/.test(numbers)) return false
+
+    let sum = 0
+    let pos = 5
+    for (let i = 0; i < 12; i++) {
+        sum += parseInt(numbers[i]) * pos--
+        if (pos < 2) pos = 9
+    }
+    let result = sum % 11 < 2 ? 0 : 11 - (sum % 11)
+    if (result !== parseInt(numbers[12])) return false
+
+    sum = 0
+    pos = 6
+    for (let i = 0; i < 13; i++) {
+        sum += parseInt(numbers[i]) * pos--
+        if (pos < 2) pos = 9
+    }
+    result = sum % 11 < 2 ? 0 : 11 - (sum % 11)
+    return result === parseInt(numbers[13])
 }
 
 export default function Users() {
@@ -293,10 +393,17 @@ export default function Users() {
                                                         {user.name.charAt(0).toUpperCase()}
                                                     </span>
                                                 </div>
-                                                {user.name}
-                                                {user.id === currentUser?.id && (
-                                                    <span className="badge badge-gray">você</span>
-                                                )}
+                                                <div>
+                                                    <div className="flex items-center gap-2">
+                                                        {user.name}
+                                                        {user.id === currentUser?.id && (
+                                                            <span className="badge badge-gray">você</span>
+                                                        )}
+                                                    </div>
+                                                    {user.clinic_name && (
+                                                        <div className="text-xs text-gray-500">{user.clinic_name}</div>
+                                                    )}
+                                                </div>
                                             </div>
                                         </td>
                                         <td className="font-mono text-sm">{user.username}</td>
@@ -433,7 +540,15 @@ function UserModal({
         username: user?.username || '',
         email: user?.email || '',
         password: '',
+        phone: user?.phone || '',
         user_type: user?.user_type || 'user',
+        person_type: user?.person_type || 'PF',
+        cpf: user?.cpf || '',
+        cnpj: user?.cnpj || '',
+        crmv: user?.crmv || '',
+        crmv_uf: user?.crmv ? user.crmv.split('-')[0] : 'UF',
+        crmv_number: user?.crmv ? user.crmv.split('-')[1] || '' : '',
+        clinic_id: user?.clinic_id || null as number | null,
         is_active: user?.is_active ?? true,
     })
     const [error, setError] = useState('')
@@ -456,6 +571,107 @@ function UserModal({
         // Sempre busca (necessário para edição também)
     })
 
+    // Buscar lista de clínicas para dropdown (apenas admin/super podem selecionar)
+    const { data: clinicsData } = useQuery<{ items: Clinic[] }>({
+        queryKey: ['clinics-list'],
+        queryFn: async () => {
+            const response = await api.get('/api/clinics?per_page=100')
+            return response.data
+        },
+        enabled: currentUserType === 'super' || currentUserType === 'admin'
+    })
+
+    // Validação em tempo real de CPF e CNPJ
+    const [cpfValid, setCpfValid] = useState<boolean | null>(null)
+    const [cnpjValid, setCnpjValid] = useState<boolean | null>(null)
+
+    // Estados de unicidade
+    const [usernameExists, setUsernameExists] = useState(false)
+    const [emailExists, setEmailExists] = useState(false)
+    const [phoneExists, setPhoneExists] = useState(false)
+    const [cpfExists, setCpfExists] = useState(false)
+    const [cnpjExists, setCnpjExists] = useState(false)
+    const [crmvExists, setCrmvExists] = useState(false)
+
+    // Verificar unicidade via API
+    const checkUnique = async (field: string, value: string) => {
+        if (!value || value.length < 3) return false
+        try {
+            const params = new URLSearchParams({ field, value })
+            if (user) params.append('exclude_id', user.id.toString())
+            const response = await api.get(`/api/users/check-unique?${params}`)
+            return response.data.exists
+        } catch {
+            return false
+        }
+    }
+
+    const handlePhoneChange = async (value: string) => {
+        const formatted = formatPhone(value)
+        setFormData({ ...formData, phone: formatted })
+        if (formatted.replace(/\D/g, '').length >= 10) {
+            setPhoneExists(await checkUnique('phone', formatted))
+        } else {
+            setPhoneExists(false)
+        }
+    }
+
+    const handleUsernameChange = async (value: string) => {
+        setFormData({ ...formData, username: value })
+        if (value.length >= 3) {
+            setUsernameExists(await checkUnique('username', value))
+        } else {
+            setUsernameExists(false)
+        }
+    }
+
+    const handleEmailChange = async (value: string) => {
+        setFormData({ ...formData, email: value })
+        if (value.includes('@') && value.includes('.')) {
+            setEmailExists(await checkUnique('email', value))
+        } else {
+            setEmailExists(false)
+        }
+    }
+
+    const handleCpfChange = async (value: string) => {
+        const formatted = formatCPF(value)
+        setFormData({ ...formData, cpf: formatted })
+        if (formatted.replace(/\D/g, '').length === 11) {
+            setCpfValid(validateCPF(formatted))
+            if (validateCPF(formatted)) {
+                setCpfExists(await checkUnique('cpf', formatted))
+            }
+        } else {
+            setCpfValid(null)
+            setCpfExists(false)
+        }
+    }
+
+    const handleCnpjChange = async (value: string) => {
+        const formatted = formatCNPJ(value)
+        setFormData({ ...formData, cnpj: formatted })
+        if (formatted.replace(/\D/g, '').length === 14) {
+            setCnpjValid(validateCNPJ(formatted))
+            if (validateCNPJ(formatted)) {
+                setCnpjExists(await checkUnique('cnpj', formatted))
+            }
+        } else {
+            setCnpjValid(null)
+            setCnpjExists(false)
+        }
+    }
+
+    const handleCrmvChange = async (uf: string, number: string) => {
+        setFormData({ ...formData, crmv_uf: uf, crmv_number: number })
+        if (uf && uf !== 'UF' && number.length >= 3) {
+            const crmv = `${uf}-${number}`
+            setCrmvExists(await checkUnique('crmv', crmv))
+        } else {
+            setCrmvExists(false)
+        }
+    }
+
     // Atualizar tipo padrão quando carregar os roles
     useState(() => {
         if (!user && rolesData) {
@@ -475,6 +691,21 @@ function UserModal({
         mutationFn: async (data: any) => {
             const payload = { ...data }
             if (!payload.password) delete payload.password
+
+            // Construir CRMV a partir de UF e número
+            if (payload.person_type === 'CRMV' && payload.crmv_uf && payload.crmv_number) {
+                payload.crmv = `${payload.crmv_uf}-${payload.crmv_number}`
+            } else {
+                payload.crmv = null
+            }
+
+            // Limpar campos não usados baseado no person_type
+            if (payload.person_type !== 'PF') payload.cpf = null
+            if (payload.person_type !== 'PJ') payload.cnpj = null
+
+            // Remover campos temporários
+            delete payload.crmv_uf
+            delete payload.crmv_number
 
             if (user) {
                 return api.put(`/api/users/${user.id}`, payload)
@@ -538,23 +769,204 @@ function UserModal({
                                 <label className="form-label">Usuário *</label>
                                 <input
                                     type="text"
-                                    className="form-input"
+                                    className={`form-input ${usernameExists ? 'border-yellow-500' : ''}`}
                                     value={formData.username}
-                                    onChange={e => setFormData({ ...formData, username: e.target.value })}
+                                    onChange={e => handleUsernameChange(e.target.value)}
                                     required
                                 />
+                                {usernameExists && (
+                                    <p className="text-xs text-yellow-600 mt-1">Este usuário já está em uso</p>
+                                )}
                             </div>
                             <div className="form-group">
                                 <label className="form-label">Email *</label>
                                 <input
                                     type="email"
-                                    className="form-input"
+                                    className={`form-input ${emailExists ? 'border-yellow-500' : ''}`}
                                     value={formData.email}
-                                    onChange={e => setFormData({ ...formData, email: e.target.value })}
+                                    onChange={e => handleEmailChange(e.target.value)}
                                     required
                                 />
+                                {emailExists && (
+                                    <p className="text-xs text-yellow-600 mt-1">Este email já está em uso</p>
+                                )}
                             </div>
                         </div>
+
+                        {/* Telefone */}
+                        <div className="form-group">
+                            <label className="form-label">Telefone/WhatsApp</label>
+                            <input
+                                type="text"
+                                className={`form-input ${phoneExists ? 'border-yellow-500' : ''}`}
+                                value={formData.phone}
+                                onChange={e => handlePhoneChange(e.target.value)}
+                                placeholder="(00) 00000-0000"
+                            />
+                            {phoneExists && (
+                                <p className="text-xs text-yellow-600 mt-1">Este telefone já está em uso</p>
+                            )}
+                        </div>
+
+                        {/* Tipo de Pessoa e Documento */}
+                        <div className="form-group">
+                            <label className="form-label">Tipo de Pessoa</label>
+                            <div className="flex gap-4">
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input
+                                        type="radio"
+                                        name="person_type"
+                                        value="PF"
+                                        checked={formData.person_type === 'PF'}
+                                        onChange={() => setFormData({ ...formData, person_type: 'PF' })}
+                                        className="w-4 h-4 text-primary-600"
+                                    />
+                                    <span>CPF</span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input
+                                        type="radio"
+                                        name="person_type"
+                                        value="PJ"
+                                        checked={formData.person_type === 'PJ'}
+                                        onChange={() => setFormData({ ...formData, person_type: 'PJ' })}
+                                        className="w-4 h-4 text-primary-600"
+                                    />
+                                    <span>CNPJ</span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input
+                                        type="radio"
+                                        name="person_type"
+                                        value="CRMV"
+                                        checked={formData.person_type === 'CRMV'}
+                                        onChange={() => setFormData({ ...formData, person_type: 'CRMV' })}
+                                        className="w-4 h-4 text-primary-600"
+                                    />
+                                    <span>Veterinário (CRMV)</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        {/* Campo de Documento - CPF */}
+                        {formData.person_type === 'PF' && (
+                            <div className="form-group">
+                                <label className="form-label">CPF</label>
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        className={`form-input font-mono pr-10 ${cpfExists ? 'border-yellow-500' :
+                                            cpfValid === false ? 'border-red-500' :
+                                                cpfValid === true ? 'border-green-500' : ''
+                                            }`}
+                                        value={formData.cpf}
+                                        onChange={e => handleCpfChange(e.target.value)}
+                                        placeholder="000.000.000-00"
+                                    />
+                                    {cpfValid !== null && (
+                                        <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                                            {cpfValid ? (
+                                                <CheckCircleIcon className="w-5 h-5 text-green-500" />
+                                            ) : (
+                                                <ExclamationCircleIcon className="w-5 h-5 text-red-500" />
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                                {cpfValid === false && (
+                                    <p className="text-xs text-red-500 mt-1">CPF inválido</p>
+                                )}
+                                {cpfExists && (
+                                    <p className="text-xs text-yellow-600 mt-1">Este CPF já está em uso</p>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Campo de Documento - CNPJ */}
+                        {formData.person_type === 'PJ' && (
+                            <div className="form-group">
+                                <label className="form-label">CNPJ</label>
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        className={`form-input font-mono pr-10 ${cnpjExists ? 'border-yellow-500' :
+                                            cnpjValid === false ? 'border-red-500' :
+                                                cnpjValid === true ? 'border-green-500' : ''
+                                            }`}
+                                        value={formData.cnpj}
+                                        onChange={e => handleCnpjChange(e.target.value)}
+                                        placeholder="00.000.000/0000-00"
+                                    />
+                                    {cnpjValid !== null && (
+                                        <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                                            {cnpjValid ? (
+                                                <CheckCircleIcon className="w-5 h-5 text-green-500" />
+                                            ) : (
+                                                <ExclamationCircleIcon className="w-5 h-5 text-red-500" />
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                                {cnpjValid === false && (
+                                    <p className="text-xs text-red-500 mt-1">CNPJ inválido</p>
+                                )}
+                                {cnpjExists && (
+                                    <p className="text-xs text-yellow-600 mt-1">Este CNPJ já está em uso</p>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Campo de Documento - CRMV */}
+                        {formData.person_type === 'CRMV' && (
+                            <div className="form-group">
+                                <label className="form-label">CRMV</label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    <select
+                                        className={`form-select ${crmvExists ? 'border-yellow-500' : ''}`}
+                                        value={formData.crmv_uf}
+                                        onChange={e => handleCrmvChange(e.target.value, formData.crmv_number)}
+                                    >
+                                        <option value="UF">UF</option>
+                                        {UF_LIST.map(uf => (
+                                            <option key={uf} value={uf}>{uf}</option>
+                                        ))}
+                                    </select>
+                                    <input
+                                        type="text"
+                                        className={`form-input col-span-2 font-mono ${crmvExists ? 'border-yellow-500' : ''}`}
+                                        value={formData.crmv_number}
+                                        onChange={e => handleCrmvChange(formData.crmv_uf, e.target.value.replace(/\D/g, '').slice(0, 8))}
+                                        placeholder="Número (até 8 dígitos)"
+                                        maxLength={8}
+                                    />
+                                </div>
+                                {crmvExists && (
+                                    <p className="text-xs text-yellow-600 mt-1">Este CRMV já está em uso</p>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Clínica - apenas admin/super podem selecionar */}
+                        {(currentUserType === 'super' || currentUserType === 'admin') && (
+                            <div className="form-group">
+                                <label className="form-label">Clínica</label>
+                                <select
+                                    className="form-select"
+                                    value={formData.clinic_id || ''}
+                                    onChange={e => setFormData({
+                                        ...formData,
+                                        clinic_id: e.target.value ? parseInt(e.target.value) : null
+                                    })}
+                                >
+                                    <option value="">Sem clínica vinculada</option>
+                                    {clinicsData?.items.map(clinic => (
+                                        <option key={clinic.id} value={clinic.id}>
+                                            {clinic.name} {!clinic.is_active && '(Inativa)'}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-4">
                             <div className="form-group">
