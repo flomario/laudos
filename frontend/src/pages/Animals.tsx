@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
 import {
@@ -6,7 +6,11 @@ import {
     MagnifyingGlassIcon,
     PencilSquareIcon,
     TrashIcon,
-    XMarkIcon
+    XMarkIcon,
+    ArrowDownTrayIcon,
+    ArrowUpTrayIcon,
+    SparklesIcon,
+    TagIcon
 } from '@heroicons/react/24/outline'
 
 interface Animal {
@@ -52,6 +56,8 @@ export default function Animals() {
     const [search, setSearch] = useState('')
     const [page, setPage] = useState(1)
     const [showModal, setShowModal] = useState(false)
+    const [showSpeciesModal, setShowSpeciesModal] = useState(false)
+    const [showBreedsModal, setShowBreedsModal] = useState(false)
     const [editingAnimal, setEditingAnimal] = useState<Animal | null>(null)
 
     const queryClient = useQueryClient()
@@ -108,10 +114,26 @@ export default function Animals() {
                     <h1 className="text-2xl font-bold text-gray-900">Animais</h1>
                     <p className="text-gray-500">Gerencie os animais cadastrados</p>
                 </div>
-                <button onClick={handleNew} className="btn btn-primary">
-                    <PlusIcon className="w-5 h-5" />
-                    Novo Animal
-                </button>
+                <div className="flex gap-2">
+                    <button
+                        onClick={() => setShowSpeciesModal(true)}
+                        className="btn btn-secondary"
+                    >
+                        <SparklesIcon className="w-5 h-5" />
+                        Espécies
+                    </button>
+                    <button
+                        onClick={() => setShowBreedsModal(true)}
+                        className="btn btn-secondary"
+                    >
+                        <TagIcon className="w-5 h-5" />
+                        Raças
+                    </button>
+                    <button onClick={handleNew} className="btn btn-primary">
+                        <PlusIcon className="w-5 h-5" />
+                        Novo Animal
+                    </button>
+                </div>
             </div>
 
             {/* Search */}
@@ -233,6 +255,19 @@ export default function Animals() {
                     animal={editingAnimal}
                     speciesList={speciesList || []}
                     onClose={() => setShowModal(false)}
+                />
+            )}
+
+            {/* Species Modal */}
+            {showSpeciesModal && (
+                <SpeciesModal onClose={() => setShowSpeciesModal(false)} />
+            )}
+
+            {/* Breeds Modal */}
+            {showBreedsModal && (
+                <BreedsModal
+                    speciesList={speciesList || []}
+                    onClose={() => setShowBreedsModal(false)}
                 />
             )}
         </div>
@@ -408,6 +443,419 @@ function AnimalModal({
                             disabled={mutation.isPending}
                         >
                             {mutation.isPending ? 'Salvando...' : 'Salvar'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    )
+}
+
+// Species Modal Component
+function SpeciesModal({ onClose }: { onClose: () => void }) {
+    const [name, setName] = useState('')
+    const [nameExists, setNameExists] = useState(false)
+    const [error, setError] = useState('')
+    const [importMessage, setImportMessage] = useState('')
+    const fileInputRef = useRef<HTMLInputElement>(null)
+
+    const queryClient = useQueryClient()
+
+    // Verificar unicidade
+    const checkUnique = async (value: string) => {
+        if (value.length < 2) return
+        try {
+            const response = await api.get(`/api/species/check-unique?name=${encodeURIComponent(value)}`)
+            setNameExists(response.data.exists)
+        } catch {
+            setNameExists(false)
+        }
+    }
+
+    const handleNameChange = (value: string) => {
+        setName(value)
+        checkUnique(value)
+    }
+
+    const mutation = useMutation({
+        mutationFn: async () => {
+            return api.post('/api/species', { name })
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['species'] })
+            setName('')
+            setNameExists(false)
+            setError('')
+        },
+        onError: (err: any) => {
+            setError(err.response?.data?.detail || 'Erro ao salvar')
+        }
+    })
+
+    const importMutation = useMutation({
+        mutationFn: async (file: File) => {
+            const formData = new FormData()
+            formData.append('file', file)
+            return api.post('/api/species/import', formData, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+                timeout: 300000 // 5 minutos para arquivos grandes
+            })
+        },
+        onSuccess: (response) => {
+            queryClient.invalidateQueries({ queryKey: ['species'] })
+            setImportMessage(response.data.message)
+            setError('')
+        },
+        onError: (err: any) => {
+            const detail = err.response?.data?.detail || err.message || 'Erro ao importar'
+            setError(detail)
+            setImportMessage('')
+        }
+    })
+
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!name || nameExists) return
+        mutation.mutate()
+    }
+
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0]
+        if (file) {
+            importMutation.mutate(file)
+        }
+    }
+
+    const handleExport = async () => {
+        try {
+            const response = await api.get('/api/species/export', {
+                responseType: 'blob'
+            })
+            const url = window.URL.createObjectURL(new Blob([response.data]))
+            const link = document.createElement('a')
+            link.href = url
+            link.setAttribute('download', 'especies.xlsx')
+            document.body.appendChild(link)
+            link.click()
+            link.remove()
+            window.URL.revokeObjectURL(url)
+        } catch (err: any) {
+            setError(err.response?.data?.detail || 'Erro ao exportar')
+        }
+    }
+
+    return (
+        <div className="modal-backdrop" onClick={onClose}>
+            <div className="modal" onClick={e => e.stopPropagation()}>
+                <div className="modal-header">
+                    <h3 className="modal-title">Gerenciar Espécies</h3>
+                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+                        <XMarkIcon className="w-6 h-6" />
+                    </button>
+                </div>
+
+                <form onSubmit={handleSubmit}>
+                    <div className="modal-body space-y-4">
+                        {error && (
+                            <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg">
+                                {error}
+                            </div>
+                        )}
+                        {importMessage && (
+                            <div className="p-3 bg-green-50 text-green-600 text-sm rounded-lg">
+                                {importMessage}
+                            </div>
+                        )}
+
+                        <div className="form-group">
+                            <label className="form-label">Nome da Espécie *</label>
+                            <input
+                                type="text"
+                                className={`form-input ${nameExists ? 'border-yellow-500' : ''}`}
+                                value={name}
+                                onChange={e => handleNameChange(e.target.value)}
+                                placeholder="Ex: Canina, Felina, Ave..."
+                                required
+                            />
+                            {nameExists && (
+                                <p className="text-xs text-yellow-600 mt-1">Esta espécie já está cadastrada</p>
+                            )}
+                        </div>
+
+                        <div className="border-t pt-4">
+                            <label className="form-label mb-2">Importar / Exportar Excel</label>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".xlsx,.xls"
+                                onChange={handleFileChange}
+                                className="hidden"
+                            />
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="btn btn-secondary flex-1"
+                                    disabled={importMutation.isPending}
+                                >
+                                    <ArrowUpTrayIcon className="w-5 h-5" />
+                                    {importMutation.isPending ? 'Importando...' : 'Importar'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleExport}
+                                    className="btn btn-secondary flex-1"
+                                >
+                                    <ArrowDownTrayIcon className="w-5 h-5" />
+                                    Baixar Modelo
+                                </button>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-2">
+                                Formato: Coluna A com nomes das espécies (sem cabeçalho)
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="modal-footer">
+                        <button type="button" onClick={onClose} className="btn btn-secondary">
+                            Fechar
+                        </button>
+                        <button
+                            type="submit"
+                            className="btn btn-primary"
+                            disabled={mutation.isPending || !name || nameExists}
+                        >
+                            {mutation.isPending ? 'Salvando...' : 'Adicionar'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    )
+}
+
+// Breeds Modal Component
+function BreedsModal({ speciesList, onClose }: { speciesList: Species[], onClose: () => void }) {
+    const [name, setName] = useState('')
+    const [speciesId, setSpeciesId] = useState<number | null>(speciesList[0]?.id || null)
+    const [speciesSearch, setSpeciesSearch] = useState('')
+    const [showSpeciesDropdown, setShowSpeciesDropdown] = useState(false)
+    const [nameExists, setNameExists] = useState(false)
+    const [error, setError] = useState('')
+    const [importMessage, setImportMessage] = useState('')
+    const fileInputRef = useRef<HTMLInputElement>(null)
+
+    const queryClient = useQueryClient()
+
+    // Filtrar espécies pela busca
+    const filteredSpecies = speciesSearch.length >= 2
+        ? speciesList.filter(s => s.name.toLowerCase().includes(speciesSearch.toLowerCase()))
+        : speciesList
+
+    // Verificar unicidade
+    const checkUnique = async (breedName: string, sId: number | null) => {
+        if (breedName.length < 2 || !sId) return
+        try {
+            const response = await api.get(`/api/species/breeds/check-unique?name=${encodeURIComponent(breedName)}&species_id=${sId}`)
+            setNameExists(response.data.exists)
+        } catch {
+            setNameExists(false)
+        }
+    }
+
+    const handleNameChange = (value: string) => {
+        setName(value)
+        checkUnique(value, speciesId)
+    }
+
+    const handleSpeciesSelect = (species: Species) => {
+        setSpeciesId(species.id)
+        setSpeciesSearch(species.name)
+        setShowSpeciesDropdown(false)
+        checkUnique(name, species.id)
+    }
+
+    const mutation = useMutation({
+        mutationFn: async () => {
+            return api.post(`/api/species/${speciesId}/breeds`, { name, species_id: speciesId })
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['breeds'] })
+            queryClient.invalidateQueries({ queryKey: ['species'] })
+            setName('')
+            setNameExists(false)
+            setError('')
+        },
+        onError: (err: any) => {
+            setError(err.response?.data?.detail || 'Erro ao salvar')
+        }
+    })
+
+    const importMutation = useMutation({
+        mutationFn: async (file: File) => {
+            const formData = new FormData()
+            formData.append('file', file)
+            return api.post('/api/species/breeds/import', formData, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+                timeout: 300000 // 5 minutos para arquivos grandes
+            })
+        },
+        onSuccess: (response) => {
+            queryClient.invalidateQueries({ queryKey: ['breeds'] })
+            queryClient.invalidateQueries({ queryKey: ['species'] })
+            setImportMessage(response.data.message)
+            setError('')
+        },
+        onError: (err: any) => {
+            const detail = err.response?.data?.detail || err.message || 'Erro ao importar'
+            setError(detail)
+            setImportMessage('')
+        }
+    })
+
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!name || !speciesId || nameExists) return
+        mutation.mutate()
+    }
+
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0]
+        if (file) {
+            importMutation.mutate(file)
+        }
+    }
+
+    const handleExport = async () => {
+        try {
+            const response = await api.get('/api/species/breeds/export', {
+                responseType: 'blob'
+            })
+            const url = window.URL.createObjectURL(new Blob([response.data]))
+            const link = document.createElement('a')
+            link.href = url
+            link.setAttribute('download', 'racas.xlsx')
+            document.body.appendChild(link)
+            link.click()
+            link.remove()
+            window.URL.revokeObjectURL(url)
+        } catch (err: any) {
+            setError(err.response?.data?.detail || 'Erro ao exportar')
+        }
+    }
+
+    return (
+        <div className="modal-backdrop" onClick={onClose}>
+            <div className="modal" onClick={e => e.stopPropagation()}>
+                <div className="modal-header">
+                    <h3 className="modal-title">Gerenciar Raças</h3>
+                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+                        <XMarkIcon className="w-6 h-6" />
+                    </button>
+                </div>
+
+                <form onSubmit={handleSubmit}>
+                    <div className="modal-body space-y-4">
+                        {error && (
+                            <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg">
+                                {error}
+                            </div>
+                        )}
+                        {importMessage && (
+                            <div className="p-3 bg-green-50 text-green-600 text-sm rounded-lg">
+                                {importMessage}
+                            </div>
+                        )}
+
+                        <div className="form-group relative">
+                            <label className="form-label">Espécie *</label>
+                            <input
+                                type="text"
+                                className="form-input"
+                                value={speciesSearch}
+                                onChange={e => {
+                                    setSpeciesSearch(e.target.value)
+                                    setShowSpeciesDropdown(true)
+                                }}
+                                onFocus={() => setShowSpeciesDropdown(true)}
+                                placeholder="Digite para buscar espécie..."
+                                required
+                            />
+                            {showSpeciesDropdown && filteredSpecies.length > 0 && (
+                                <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                                    {filteredSpecies.map(s => (
+                                        <button
+                                            key={s.id}
+                                            type="button"
+                                            className="w-full px-4 py-2 text-left hover:bg-gray-50 first:rounded-t-lg last:rounded-b-lg"
+                                            onClick={() => handleSpeciesSelect(s)}
+                                        >
+                                            {s.name}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="form-group">
+                            <label className="form-label">Nome da Raça *</label>
+                            <input
+                                type="text"
+                                className={`form-input ${nameExists ? 'border-yellow-500' : ''}`}
+                                value={name}
+                                onChange={e => handleNameChange(e.target.value)}
+                                placeholder="Ex: Labrador, Persa, Calopsita..."
+                                required
+                            />
+                            {nameExists && (
+                                <p className="text-xs text-yellow-600 mt-1">Esta raça já está cadastrada nesta espécie</p>
+                            )}
+                        </div>
+
+                        <div className="border-t pt-4">
+                            <label className="form-label mb-2">Importar / Exportar Excel</label>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".xlsx,.xls"
+                                onChange={handleFileChange}
+                                className="hidden"
+                            />
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="btn btn-secondary flex-1"
+                                    disabled={importMutation.isPending}
+                                >
+                                    <ArrowUpTrayIcon className="w-5 h-5" />
+                                    {importMutation.isPending ? 'Importando...' : 'Importar'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleExport}
+                                    className="btn btn-secondary flex-1"
+                                >
+                                    <ArrowDownTrayIcon className="w-5 h-5" />
+                                    Baixar Modelo
+                                </button>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-2">
+                                Formato: Coluna A = Espécie, Coluna B = Raça (sem cabeçalho)
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="modal-footer">
+                        <button type="button" onClick={onClose} className="btn btn-secondary">
+                            Fechar
+                        </button>
+                        <button
+                            type="submit"
+                            className="btn btn-primary"
+                            disabled={mutation.isPending || !name || !speciesId || nameExists}
+                        >
+                            {mutation.isPending ? 'Salvando...' : 'Adicionar'}
                         </button>
                     </div>
                 </form>
