@@ -13,7 +13,7 @@ from app.core.deps import get_current_user, get_current_super_or_admin
 from app.models import Tutor, ClinicTutor, User, UserType, TutorObservation
 from app.schemas.tutor import (
     TutorCreate, TutorUpdate, TutorResponse, TutorList, TutorSearch,
-    TutorObservationCreate, TutorObservationResponse
+    TutorObservationCreate, TutorObservationResponse, TutorDetailsResponse
 )
 
 router = APIRouter(prefix="/tutors", tags=["Tutores"])
@@ -119,6 +119,71 @@ async def search_tutor_by_cpf(
     )
 
 
+@router.get("/autocomplete")
+async def autocomplete_tutors(
+    q: str = Query(..., min_length=2, description="Termo de busca"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Busca tutores para autocomplete (busca global).
+    Retorna id, nome, CPF e is_linked para exibição.
+    Busca ignorando acentuação.
+    """
+    import unicodedata
+    
+    def remove_accents(text: str) -> str:
+        """Remove acentos de uma string."""
+        nfkd = unicodedata.normalize('NFKD', text)
+        return ''.join(c for c in nfkd if not unicodedata.combining(c))
+    
+    # Busca global - todos os tutores ativos
+    query = db.query(Tutor).filter(Tutor.is_active == True)
+    
+    # Buscar por nome (case insensitive, starts with)
+    q_normalized = remove_accents(q.lower())
+    query = query.filter(Tutor.name.ilike(f"{q}%"))
+    
+    # Limitar resultados
+    tutors = query.order_by(Tutor.name).limit(20).all()
+    
+    # Filtrar no Python por nome normalizado para pegar casos com/sem acento
+    filtered_tutors = []
+    for t in tutors:
+        name_normalized = remove_accents(t.name.lower())
+        if name_normalized.startswith(q_normalized) or t.name.lower().startswith(q.lower()):
+            filtered_tutors.append(t)
+    
+    # Se não encontrou com a busca SQL, fazer busca mais ampla
+    if not filtered_tutors:
+        all_tutors = db.query(Tutor).filter(Tutor.is_active == True).order_by(Tutor.name).limit(100).all()
+        for t in all_tutors:
+            name_normalized = remove_accents(t.name.lower())
+            if name_normalized.startswith(q_normalized):
+                filtered_tutors.append(t)
+                if len(filtered_tutors) >= 10:
+                    break
+    
+    # Identificar quais tutores estão vinculados à clínica do usuário
+    shared_tutor_ids = set()
+    if current_user.clinic_id:
+        shared_links = db.query(ClinicTutor.tutor_id).filter(
+            ClinicTutor.clinic_id == current_user.clinic_id
+        ).all()
+        shared_tutor_ids = {link.tutor_id for link in shared_links}
+    
+    return [
+        {
+            "id": t.id,
+            "name": t.name,
+            "cpf": t.cpf or "",
+            "clinic_id": t.clinic_id,
+            "is_linked": t.clinic_id == current_user.clinic_id or t.id in shared_tutor_ids
+        }
+        for t in filtered_tutors[:10]
+    ]
+
+
 @router.post("/share/{tutor_id}")
 async def share_tutor(
     tutor_id: int,
@@ -189,6 +254,87 @@ async def check_tutor_unique(
     
     exists = query.first() is not None
     return {"exists": exists, "field": field}
+
+
+@router.get("/{tutor_id}/details", response_model=TutorDetailsResponse)
+async def get_tutor_details(
+    tutor_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Obtém detalhes completos do tutor para ficha (modal read-only).
+    Inclui clínicas vinculadas e observações.
+    """
+    from app.models import Clinic
+    from app.schemas.tutor import TutorDetailsResponse, ClinicLinkInfo
+    
+    tutor = db.query(Tutor).filter(Tutor.id == tutor_id).first()
+    
+    if not tutor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não encontrado"
+        )
+    
+    # Verificar acesso (exceto super)
+    if current_user.user_type != UserType.SUPER:
+        is_mine = tutor.clinic_id == current_user.clinic_id
+        is_shared = db.query(ClinicTutor).filter(
+            ClinicTutor.clinic_id == current_user.clinic_id,
+            ClinicTutor.tutor_id == tutor.id
+        ).first() is not None
+        
+        if not is_mine and not is_shared:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Acesso negado a este tutor"
+            )
+    
+    # Montar resposta base
+    response = TutorDetailsResponse.model_validate(tutor)
+    
+    # Buscar clínicas vinculadas
+    clinic_links = []
+    
+    # Clínica original
+    if tutor.clinic:
+        clinic_links.append(ClinicLinkInfo(
+            clinic_id=tutor.clinic.id,
+            clinic_name=tutor.clinic.name,
+            is_original=True
+        ))
+    
+    # Clínicas compartilhadas
+    shared_links = db.query(ClinicTutor, Clinic).join(
+        Clinic, ClinicTutor.clinic_id == Clinic.id
+    ).filter(ClinicTutor.tutor_id == tutor.id).all()
+    
+    for link, clinic in shared_links:
+        # Filtrar por permissão: colaboradores veem apenas sua clínica
+        if current_user.user_type in (UserType.SUPER, UserType.ADMIN):
+            clinic_links.append(ClinicLinkInfo(
+                clinic_id=clinic.id,
+                clinic_name=clinic.name,
+                is_original=False
+            ))
+        elif clinic.id == current_user.clinic_id:
+            clinic_links.append(ClinicLinkInfo(
+                clinic_id=clinic.id,
+                clinic_name=clinic.name,
+                is_original=False
+            ))
+    
+    response.clinic_links = clinic_links
+    
+    # Buscar observações
+    observations = db.query(TutorObservation).filter(
+        TutorObservation.tutor_id == tutor.id
+    ).order_by(TutorObservation.created_at.desc()).all()
+    
+    response.observations = [TutorObservationResponse.model_validate(obs) for obs in observations]
+    
+    return response
 
 
 @router.get("/{tutor_id}", response_model=TutorResponse)

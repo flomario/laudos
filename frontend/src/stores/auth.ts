@@ -9,6 +9,7 @@ interface User {
     email: string
     user_type: string
     clinic_id: number | null
+    clinic_name: string | null
     is_active: boolean
     must_change_password: boolean
 }

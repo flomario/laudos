@@ -34,6 +34,19 @@ def log_animal_change(db: Session, animal_id: int, user: User, action: str,
     db.add(log)
 
 
+def animal_to_response(animal: Animal) -> AnimalResponse:
+    """Converte animal para response incluindo tutor_name e clinic_name."""
+    data = AnimalResponse.model_validate(animal)
+    
+    if animal.tutor:
+        data.tutor_name = animal.tutor.name
+    
+    if animal.clinic:
+        data.clinic_name = animal.clinic.name
+    
+    return data
+
+
 @router.get("", response_model=AnimalList)
 async def list_animals(
     page: int = Query(1, ge=1),
@@ -83,7 +96,7 @@ async def list_animals(
     animals = query.order_by(Animal.name).offset(offset).limit(per_page).all()
     
     return AnimalList(
-        items=[AnimalResponse.model_validate(a) for a in animals],
+        items=[animal_to_response(a) for a in animals],
         total=total,
         page=page,
         per_page=per_page,

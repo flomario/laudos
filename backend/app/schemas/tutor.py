@@ -143,3 +143,52 @@ class TutorObservationResponse(BaseModel):
     
     class Config:
         from_attributes = True
+
+
+class ClinicLinkInfo(BaseModel):
+    """Informações de vínculo com clínica."""
+    clinic_id: int
+    clinic_name: str
+    is_original: bool  # True se é a clínica original do tutor
+
+
+class TutorDetailsResponse(BaseModel):
+    """Schema completo para ficha do tutor (modal read-only)."""
+    # Dados básicos
+    id: int
+    name: str
+    cpf: Optional[str] = None
+    
+    # Documento
+    document_number: Optional[str] = None
+    document_issuer: Optional[str] = None
+    document_uf: Optional[str] = None
+    
+    # Contato
+    phone: str
+    phone2: Optional[str] = None
+    email: Optional[str] = None
+    
+    # Endereço
+    cep: Optional[str] = None
+    address: Optional[str] = None
+    neighborhood: Optional[str] = None
+    number: Optional[str] = None
+    complement: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    
+    # Status
+    is_active: bool
+    
+    # Clínicas vinculadas
+    clinic_links: list[ClinicLinkInfo] = []
+    
+    # Observações
+    observations: list[TutorObservationResponse] = []
+    
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True

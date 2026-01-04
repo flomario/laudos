@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
 import { useAuth } from '../stores/auth'
 import { fetchAddressByCEP } from '../services/cepService'
+import TutorDetailsModal from '../components/TutorDetailsModal'
 import {
     formatCPF, validateCPF, formatPhone, formatCEP, validateEmail,
     onlyNumbers, UF_STATES, DOC_ISSUERS
@@ -75,6 +76,8 @@ export default function Tutors() {
     const [showModal, setShowModal] = useState(false)
     const [editingTutor, setEditingTutor] = useState<Tutor | null>(null)
     const [clinicLinksTutor, setClinicLinksTutor] = useState<Tutor | null>(null)
+    const [showTutorDetailsModal, setShowTutorDetailsModal] = useState(false)
+    const [selectedTutorId, setSelectedTutorId] = useState<number | null>(null)
 
     // Fetch user's clinic name
     const { data: clinics = [] } = useQuery<{ id: number; name: string }[]>({
@@ -205,7 +208,16 @@ export default function Tutors() {
                                 data?.items.map((tutor) => (
                                     <tr key={tutor.id} className={!tutor.is_active ? 'opacity-50' : ''}>
                                         <td className="font-medium">
-                                            {tutor.name}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedTutorId(tutor.id)
+                                                    setShowTutorDetailsModal(true)
+                                                }}
+                                                className="text-primary-600 hover:underline text-left"
+                                            >
+                                                {tutor.name}
+                                            </button>
                                             {isAdminOrSuper && tutor.clinic_name && (
                                                 <span className="block text-xs text-gray-400 font-normal">
                                                     {tutor.clinic_name}
@@ -257,8 +269,12 @@ export default function Tutors() {
                                             </button>
                                             <button
                                                 onClick={() => handleDelete(tutor)}
-                                                className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded"
-                                                title="Excluir tutor"
+                                                className={`p-1.5 rounded ${!isAdminOrSuper
+                                                    ? 'text-gray-300 cursor-not-allowed'
+                                                    : 'text-gray-500 hover:text-red-600 hover:bg-red-50'
+                                                    }`}
+                                                title={!isAdminOrSuper ? 'Apenas administradores podem excluir tutores' : 'Excluir tutor'}
+                                                disabled={!isAdminOrSuper}
                                             >
                                                 <TrashIcon className="w-5 h-5" />
                                             </button>
@@ -311,12 +327,30 @@ export default function Tutors() {
                     onClose={() => setClinicLinksTutor(null)}
                 />
             )}
+
+            {/* Tutor Details Modal */}
+            {showTutorDetailsModal && selectedTutorId && (
+                <TutorDetailsModal
+                    tutorId={selectedTutorId}
+                    onClose={() => setShowTutorDetailsModal(false)}
+                />
+            )}
         </div>
     )
 }
 
 // Modal Component
-function TutorModal({ tutor, onClose }: { tutor: Tutor | null; onClose: () => void }) {
+export function TutorModal({
+    tutor,
+    onClose,
+    onSave,
+    zIndex = 50
+}: {
+    tutor: Tutor | null;
+    onClose: () => void;
+    onSave?: (tutor: Tutor) => void;
+    zIndex?: number;
+}) {
     const { user } = useAuth()
     const isAdminOrSuper = user?.user_type === 'admin' || user?.user_type === 'super'
 
@@ -533,6 +567,11 @@ function TutorModal({ tutor, onClose }: { tutor: Tutor | null; onClose: () => vo
                 setSavedTutorId(response.data.id)
             }
 
+            // Call onSave callback if provided (for auto-linking in Animals)
+            if (onSave && response.data) {
+                onSave(response.data)
+            }
+
             if (shouldCloseOnSave.current) {
                 onClose()
             }
@@ -585,7 +624,7 @@ function TutorModal({ tutor, onClose }: { tutor: Tutor | null; onClose: () => vo
     }
 
     return (
-        <div className="modal-backdrop" onClick={onClose}>
+        <div className="modal-backdrop" onClick={onClose} style={{ zIndex }}>
             <div className="modal max-w-3xl max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
                 <div className="modal-header flex-shrink-0 bg-white z-10">
                     <h3 className="modal-title">
@@ -751,7 +790,7 @@ function TutorModal({ tutor, onClose }: { tutor: Tutor | null; onClose: () => vo
                                         className="form-input bg-gray-50"
                                         value={formData.neighborhood}
                                         onChange={e => setFormData({ ...formData, neighborhood: e.target.value })}
-                                        readOnly={!!formData.cep && formData.neighborhood !== ''}
+                                        readOnly
                                     />
                                 </div>
                                 <div className="form-group">
@@ -761,7 +800,7 @@ function TutorModal({ tutor, onClose }: { tutor: Tutor | null; onClose: () => vo
                                         className="form-input bg-gray-50"
                                         value={formData.city}
                                         onChange={e => setFormData({ ...formData, city: e.target.value })}
-                                        readOnly={!!formData.cep && formData.city !== ''}
+                                        readOnly
                                         placeholder="Ex: São Paulo/SP"
                                     />
                                 </div>
