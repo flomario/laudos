@@ -12,6 +12,7 @@ from app.models.user import User, UserType, PersonType
 from app.models.species import Species
 from app.models.breed import Breed
 from app.models.tutor import Tutor
+from app.models.tutor_observation import TutorObservation
 from app.models.clinic_tutor import ClinicTutor
 from app.models.animal import Animal, Gender
 from app.models.animal_log import AnimalLog
@@ -38,6 +39,7 @@ __all__ = [
     "Species",
     "Breed",
     "Tutor",
+    "TutorObservation",
     "ClinicTutor",
     "Animal",
     "Gender",

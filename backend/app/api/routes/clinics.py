@@ -65,6 +65,26 @@ async def check_clinic_unique(
     return {"exists": exists}
 
 
+@router.get("/options")
+async def list_clinic_options(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Lista clínicas para combo box.
+    
+    Para admin/super: retorna todas as clínicas ativas.
+    Para colaborador: retorna apenas a clínica do usuário.
+    """
+    if current_user.user_type in (UserType.ADMIN, UserType.SUPER):
+        clinics = db.query(Clinic).filter(Clinic.is_active == True).order_by(Clinic.name).all()
+    else:
+        # Colaborador só vê sua própria clínica
+        clinics = db.query(Clinic).filter(Clinic.id == current_user.clinic_id).all()
+    
+    return [{"id": c.id, "name": c.name} for c in clinics]
+
+
 @router.get("", response_model=ClinicList)
 async def list_clinics(
     page: int = Query(1, ge=1),

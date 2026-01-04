@@ -10,10 +10,26 @@ from sqlalchemy import or_
 
 from app.db.database import get_db
 from app.core.deps import get_current_user, get_current_super_or_admin
-from app.models import Tutor, ClinicTutor, User, UserType
-from app.schemas.tutor import TutorCreate, TutorUpdate, TutorResponse, TutorList, TutorSearch
+from app.models import Tutor, ClinicTutor, User, UserType, TutorObservation
+from app.schemas.tutor import (
+    TutorCreate, TutorUpdate, TutorResponse, TutorList, TutorSearch,
+    TutorObservationCreate, TutorObservationResponse
+)
 
 router = APIRouter(prefix="/tutors", tags=["Tutores"])
+
+
+def tutor_to_response(tutor: Tutor, db = None) -> TutorResponse:
+    """Converte um tutor para TutorResponse incluindo clinic_name e clinic_count."""
+    data = TutorResponse.model_validate(tutor)
+    if tutor.clinic:
+        data.clinic_name = tutor.clinic.name
+    
+    # Contar clínicas vinculadas (original + compartilhadas)
+    if db:
+        shared_count = db.query(ClinicTutor).filter(ClinicTutor.tutor_id == tutor.id).count()
+        data.clinic_count = 1 + shared_count  # 1 (original) + compartilhadas
+    return data
 
 
 @router.get("", response_model=TutorList)
@@ -25,14 +41,14 @@ async def list_tutors(
     db: Session = Depends(get_db)
 ):
     """
-    Lista tutores da clínica do usuário.
+    Lista tutores da clínica do usuário + compartilhados.
     
-    Super admins veem todos os tutores.
+    Super/Admin veem todos os tutores.
     """
     query = db.query(Tutor)
     
-    # Filtro por clínica (exceto super)
-    if current_user.user_type != UserType.SUPER:
+    # Filtrar por clínica (exceto super/admin)
+    if current_user.user_type not in (UserType.SUPER, UserType.ADMIN):
         # Tutores da clínica + compartilhados
         shared_ids = db.query(ClinicTutor.tutor_id).filter(
             ClinicTutor.clinic_id == current_user.clinic_id
@@ -63,7 +79,7 @@ async def list_tutors(
     tutors = query.order_by(Tutor.name).offset(offset).limit(per_page).all()
     
     return TutorList(
-        items=[TutorResponse.model_validate(t) for t in tutors],
+        items=[tutor_to_response(t, db) for t in tutors],
         total=total,
         page=page,
         per_page=per_page,
@@ -106,7 +122,7 @@ async def search_tutor_by_cpf(
 @router.post("/share/{tutor_id}")
 async def share_tutor(
     tutor_id: int,
-    current_user: User = Depends(get_current_super_or_admin),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
@@ -142,6 +158,37 @@ async def share_tutor(
     db.commit()
     
     return {"message": "Tutor compartilhado com sucesso"}
+
+
+@router.get("/check-unique")
+async def check_tutor_unique(
+    field: str = Query(..., description="Campo a verificar: phone ou email"),
+    value: str = Query(..., description="Valor a verificar"),
+    exclude_id: Optional[int] = Query(None, description="ID do tutor a excluir da verificação"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Verifica se um telefone ou email já está em uso por outro tutor.
+    """
+    if field not in ["phone", "email"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Campo inválido. Use 'phone' ou 'email'"
+        )
+    
+    query = db.query(Tutor)
+    
+    if field == "phone":
+        query = query.filter(Tutor.phone == value)
+    else:
+        query = query.filter(Tutor.email == value)
+    
+    if exclude_id:
+        query = query.filter(Tutor.id != exclude_id)
+    
+    exists = query.first() is not None
+    return {"exists": exists, "field": field}
 
 
 @router.get("/{tutor_id}", response_model=TutorResponse)
@@ -192,16 +239,34 @@ async def create_tutor(
                 detail="Já existe um tutor com este CPF. Use a busca para compartilhar."
             )
     
+    # Verificar telefone único
+    if data.phone:
+        existing = db.query(Tutor).filter(Tutor.phone == data.phone).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Já existe um tutor com este telefone."
+            )
+    
+    # Verificar email único (se fornecido)
+    if data.email:
+        existing = db.query(Tutor).filter(Tutor.email == data.email).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Já existe um tutor com este email."
+            )
+    
     tutor = Tutor(
-        **data.model_dump(),
-        clinic_id=current_user.clinic_id
+        **data.model_dump(exclude={'clinic_id'}),
+        clinic_id=data.clinic_id if data.clinic_id and current_user.user_type in (UserType.SUPER, UserType.ADMIN) else current_user.clinic_id
     )
     
     db.add(tutor)
     db.commit()
     db.refresh(tutor)
     
-    return TutorResponse.model_validate(tutor)
+    return tutor_to_response(tutor, db)
 
 
 @router.put("/{tutor_id}", response_model=TutorResponse)
@@ -220,8 +285,8 @@ async def update_tutor(
             detail="Tutor não encontrado"
         )
     
-    # Verificar permissão (só pode editar se for da clínica original)
-    if current_user.user_type != UserType.SUPER:
+    # Verificar permissão (só pode editar se for da clínica original ou admin/super)
+    if current_user.user_type not in (UserType.SUPER, UserType.ADMIN):
         if tutor.clinic_id != current_user.clinic_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -237,15 +302,20 @@ async def update_tutor(
                 detail="Já existe um tutor com este CPF"
             )
     
-    # Atualizar campos
+    # Atualizar campos (excluir clinic_id para colaboradores)
     update_data = data.model_dump(exclude_unset=True)
+    
+    # Só admin/super podem mudar clinic_id
+    if 'clinic_id' in update_data and current_user.user_type not in (UserType.SUPER, UserType.ADMIN):
+        del update_data['clinic_id']
+    
     for field, value in update_data.items():
         setattr(tutor, field, value)
     
     db.commit()
     db.refresh(tutor)
     
-    return TutorResponse.model_validate(tutor)
+    return tutor_to_response(tutor, db)
 
 
 @router.delete("/{tutor_id}")
@@ -277,3 +347,237 @@ async def delete_tutor(
     db.commit()
     
     return {"message": "Tutor removido com sucesso"}
+
+
+@router.patch("/{tutor_id}/toggle-active")
+async def toggle_tutor_active(
+    tutor_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Alterna o status ativo/inativo do tutor."""
+    tutor = db.query(Tutor).filter(Tutor.id == tutor_id).first()
+    
+    if not tutor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não encontrado"
+        )
+    
+    # Verificar permissão
+    if current_user.user_type not in (UserType.SUPER, UserType.ADMIN):
+        if tutor.clinic_id != current_user.clinic_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Acesso negado"
+            )
+    
+    tutor.is_active = not tutor.is_active
+    db.commit()
+    
+    return {"is_active": tutor.is_active}
+
+
+@router.delete("/{tutor_id}/unlink")
+async def unlink_tutor_from_clinic(
+    tutor_id: int,
+    clinic_id: Optional[int] = Query(None, description="ID da clínica a desvincular"),
+    current_user: User = Depends(get_current_super_or_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Desvincula um tutor de uma clínica.
+    
+    Se clinic_id for fornecido, remove o vínculo dessa clínica específica.
+    Se não, remove da clínica do usuário atual.
+    """
+    tutor = db.query(Tutor).filter(Tutor.id == tutor_id).first()
+    
+    if not tutor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não encontrado"
+        )
+    
+    target_clinic_id = clinic_id or current_user.clinic_id
+    
+    # Se tutor pertence à clínica original, não pode desvincular
+    if tutor.clinic_id == target_clinic_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Não é possível desvincular o tutor da clínica original. Use excluir."
+        )
+    
+    # Remover do clinic_tutor (compartilhamento)
+    share = db.query(ClinicTutor).filter(
+        ClinicTutor.tutor_id == tutor_id,
+        ClinicTutor.clinic_id == target_clinic_id
+    ).first()
+    
+    if not share:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não está vinculado a esta clínica"
+        )
+    
+    db.delete(share)
+    db.commit()
+    
+    return {"message": "Tutor desvinculado com sucesso"}
+
+
+@router.get("/{tutor_id}/clinics")
+async def list_tutor_clinics(
+    tutor_id: int,
+    current_user: User = Depends(get_current_super_or_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Lista todas as clínicas vinculadas a um tutor.
+    Retorna a clínica original + clínicas compartilhadas.
+    """
+    from app.models import Clinic
+    
+    tutor = db.query(Tutor).filter(Tutor.id == tutor_id).first()
+    
+    if not tutor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não encontrado"
+        )
+    
+    clinics = []
+    
+    # Clínica original
+    if tutor.clinic_id and tutor.clinic:
+        clinics.append({
+            "id": tutor.clinic.id,
+            "name": tutor.clinic.name,
+            "is_original": True
+        })
+    
+    # Clínicas compartilhadas
+    shares = db.query(ClinicTutor).filter(ClinicTutor.tutor_id == tutor_id).all()
+    for share in shares:
+        clinic = db.query(Clinic).filter(Clinic.id == share.clinic_id).first()
+        if clinic:
+            clinics.append({
+                "id": clinic.id,
+                "name": clinic.name,
+                "is_original": False
+            })
+    
+    return {"clinics": clinics, "count": len(clinics)}
+
+
+@router.patch("/{tutor_id}/clinics")
+async def update_tutor_clinics(
+    tutor_id: int,
+    clinic_ids: list[int],
+    current_user: User = Depends(get_current_super_or_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Atualiza as clínicas vinculadas a um tutor.
+    
+    Recebe uma lista de clinic_ids que devem permanecer vinculadas.
+    Remove as clínicas que não estão na lista (exceto a original).
+    """
+    from app.models import Clinic
+    
+    tutor = db.query(Tutor).filter(Tutor.id == tutor_id).first()
+    
+    if not tutor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não encontrado"
+        )
+    
+    # Validar que pelo menos 1 clínica deve permanecer
+    if len(clinic_ids) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="O tutor deve ter pelo menos 1 clínica vinculada"
+        )
+    
+    # A clínica original não pode ser removida via este endpoint
+    if tutor.clinic_id and tutor.clinic_id not in clinic_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Não é possível desvincular o tutor da clínica original. Use excluir."
+        )
+    
+    # Obter clínicas compartilhadas atuais
+    current_shares = db.query(ClinicTutor).filter(ClinicTutor.tutor_id == tutor_id).all()
+    current_shared_ids = {share.clinic_id for share in current_shares}
+    
+    # IDs para manter (excluindo a clínica original)
+    new_shared_ids = {cid for cid in clinic_ids if cid != tutor.clinic_id}
+    
+    # Remover clínicas que não estão mais na lista
+    for share in current_shares:
+        if share.clinic_id not in new_shared_ids:
+            db.delete(share)
+    
+    db.commit()
+    
+    return {"message": "Clínicas atualizadas com sucesso"}
+
+
+# ============================================
+# OBSERVAÇÕES
+# ============================================
+
+@router.get("/{tutor_id}/observations", response_model=list[TutorObservationResponse])
+async def list_tutor_observations(
+    tutor_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Lista todas as observações de um tutor."""
+    tutor = db.query(Tutor).filter(Tutor.id == tutor_id).first()
+    
+    if not tutor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não encontrado"
+        )
+    
+    observations = db.query(TutorObservation).filter(
+        TutorObservation.tutor_id == tutor_id
+    ).order_by(TutorObservation.created_at.desc()).all()
+    
+    return [TutorObservationResponse.model_validate(o) for o in observations]
+
+
+@router.post("/{tutor_id}/observations", response_model=TutorObservationResponse, status_code=status.HTTP_201_CREATED)
+async def create_tutor_observation(
+    tutor_id: int,
+    data: TutorObservationCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Cria uma observação para um tutor.
+    
+    Observações são imutáveis após criação.
+    """
+    tutor = db.query(Tutor).filter(Tutor.id == tutor_id).first()
+    
+    if not tutor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tutor não encontrado"
+        )
+    
+    observation = TutorObservation(
+        content=data.content,
+        tutor_id=tutor_id,
+        created_by_id=current_user.id
+    )
+    
+    db.add(observation)
+    db.commit()
+    db.refresh(observation)
+    
+    return TutorObservationResponse.model_validate(observation)
