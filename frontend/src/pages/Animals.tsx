@@ -1,6 +1,7 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
+import TutorDetailsModal from '../components/TutorDetailsModal'
 import {
     PlusIcon,
     MagnifyingGlassIcon,
@@ -23,6 +24,7 @@ interface Animal {
     birth_date: string | null
     weight: number | null
     color: string | null
+    microchip?: string
     is_active: boolean
     created_at: string
 }
@@ -59,6 +61,27 @@ export default function Animals() {
     const [showSpeciesModal, setShowSpeciesModal] = useState(false)
     const [showBreedsModal, setShowBreedsModal] = useState(false)
     const [editingAnimal, setEditingAnimal] = useState<Animal | null>(null)
+
+    // Fetch current user
+    const { data: user } = useQuery<{ id: number; name: string; clinic_id: number }>({
+        queryKey: ['current-user'],
+        queryFn: async () => {
+            const res = await api.get('/api/auth/me')
+            return res.data
+        }
+    })
+
+    // Fetch clinic name based on user's clinic_id
+    const { data: clinic } = useQuery<{ id: number; name: string }>({
+        queryKey: ['clinic', user?.clinic_id],
+        queryFn: async () => {
+            if (!user?.clinic_id) return null
+            const res = await api.get(`/api/clinics/${user.clinic_id}`)
+            return res.data
+        },
+        enabled: !!user?.clinic_id
+    })
+    const userClinicName = clinic?.name || ''
 
     const queryClient = useQueryClient()
 
@@ -111,7 +134,9 @@ export default function Animals() {
         <div>
             <div className="flex items-center justify-between mb-6">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">Animais</h1>
+                    <h1 className="text-2xl font-bold text-gray-900">
+                        Animais{userClinicName && ` em ${userClinicName}`}
+                    </h1>
                     <p className="text-gray-500">Gerencie os animais cadastrados</p>
                 </div>
                 <div className="flex gap-2">
@@ -255,6 +280,7 @@ export default function Animals() {
                     animal={editingAnimal}
                     speciesList={speciesList || []}
                     onClose={() => setShowModal(false)}
+                    onAnimalSaved={(savedAnimal) => setEditingAnimal(savedAnimal)}
                 />
             )}
 
@@ -278,21 +304,31 @@ export default function Animals() {
 function AnimalModal({
     animal,
     speciesList,
-    onClose
+    onClose,
+    onAnimalSaved
 }: {
     animal: Animal | null
     speciesList: Species[]
     onClose: () => void
+    onAnimalSaved?: (animal: Animal) => void
 }) {
     const [formData, setFormData] = useState({
         name: animal?.name || '',
-        species_id: animal?.species_id || (speciesList[0]?.id || 1),
-        breed_id: animal?.breed_id || null,
-        gender: animal?.gender || 'U',
+        species_id: animal?.species_id || 0,
+        breed_id: animal?.breed_id || 0,
+        gender: animal?.gender || '',
         weight: animal?.weight || '',
         color: animal?.color || '',
+        tutor_id: animal?.tutor_id || 0,
+        microchip: animal?.microchip || '',
     })
+    const [tutorSearch, setTutorSearch] = useState('')
+    const [showTutorDropdown, setShowTutorDropdown] = useState(false)
+    const [selectedTutor, setSelectedTutor] = useState<{ id: number; name: string; cpf: string; is_linked?: boolean } | null>(null)
+    const [showTutorDetailsModal, setShowTutorDetailsModal] = useState(false)
+    const [isPulling, setIsPulling] = useState(false)
     const [error, setError] = useState('')
+    const continueEditingRef = useRef(false)
 
     const queryClient = useQueryClient()
 
@@ -305,6 +341,17 @@ function AnimalModal({
         enabled: !!formData.species_id
     })
 
+    // Fetch tutor autocomplete
+    const { data: tutorResults = [] } = useQuery<{ id: number; name: string; cpf: string; clinic_id: number; is_linked: boolean }[]>({
+        queryKey: ['tutors-search', tutorSearch],
+        queryFn: async () => {
+            if (tutorSearch.length < 2) return []
+            const response = await api.get(`/api/tutors/autocomplete?q=${encodeURIComponent(tutorSearch)}`)
+            return response.data
+        },
+        enabled: tutorSearch.length >= 2
+    })
+
     const mutation = useMutation({
         mutationFn: async (data: any) => {
             if (animal) {
@@ -312,24 +359,106 @@ function AnimalModal({
             }
             return api.post('/api/animals', data)
         },
-        onSuccess: () => {
+        onSuccess: (response) => {
             queryClient.invalidateQueries({ queryKey: ['animals'] })
-            onClose()
+            if (!continueEditingRef.current) {
+                onClose()
+            } else {
+                // Keep modal open and transform to edit mode
+                if (onAnimalSaved) {
+                    onAnimalSaved(response.data);
+                }
+                continueEditingRef.current = false;
+            }
         },
         onError: (err: any) => {
             setError(err.response?.data?.detail || 'Erro ao salvar')
         }
     })
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = (e: React.FormEvent, continueEditing: boolean = false) => {
         e.preventDefault()
+        setError('');
+
+        // Validações
+        if (!formData.name) {
+            setError('Nome do Pet é obrigatório');
+            return;
+        }
+        if (!formData.species_id || formData.species_id === 0) {
+            setError('Espécie é obrigatória. Selecione uma opção.');
+            return;
+        }
+        if (!formData.breed_id || formData.breed_id === 0) {
+            setError('Raça é obrigatória. Selecione uma opção.');
+            return;
+        }
+        if (!formData.tutor_id || formData.tutor_id === 0) {
+            setError('Tutor do Pet é obrigatório. Selecione um tutor.');
+            return;
+        }
+
+        continueEditingRef.current = continueEditing;
+
         const data = {
             ...formData,
             weight: formData.weight ? parseFloat(String(formData.weight)) : null,
             breed_id: formData.breed_id || null,
+            gender: formData.gender || null,
         }
         mutation.mutate(data)
     }
+
+    // Share Tutor Mutation (Puxar Cadastro)
+    const shareTutorMutation = useMutation({
+        mutationFn: async (tutorId: number) => {
+            return api.post(`/api/tutors/share/${tutorId}`)
+        },
+        onSuccess: () => {
+            // Update selectedTutor to is_linked = true
+            if (selectedTutor) {
+                setSelectedTutor({ ...selectedTutor, is_linked: true });
+            }
+            setIsPulling(false);
+        },
+        onError: (err: any) => {
+            setError(err.response?.data?.detail || 'Erro ao puxar cadastro');
+            setIsPulling(false);
+        }
+    })
+
+    const handlePullTutor = () => {
+        if (!selectedTutor) return;
+        setIsPulling(true);
+        setError('');
+        shareTutorMutation.mutate(selectedTutor.id);
+    }
+
+    const handleTrocarTutor = () => {
+        setSelectedTutor(null);
+        setFormData({ ...formData, tutor_id: 0 });
+        setTutorSearch('');
+    }
+
+    // Load existing tutor when editing
+    useEffect(() => {
+        if (animal?.tutor_id) {
+            // Fetch tutor data
+            api.get(`/api/tutors/${animal.tutor_id}`)
+                .then(response => {
+                    const tutor = response.data;
+                    setSelectedTutor({
+                        id: tutor.id,
+                        name: tutor.name,
+                        cpf: tutor.cpf,
+                        is_linked: true
+                    });
+                })
+                .catch(err => {
+                    console.error('Error loading tutor:', err);
+                });
+        }
+    }, [animal?.tutor_id]);
 
     return (
         <div className="modal-backdrop" onClick={onClose}>
@@ -352,7 +481,7 @@ function AnimalModal({
                         )}
 
                         <div className="form-group">
-                            <label className="form-label">Nome *</label>
+                            <label className="form-label">Nome do Pet *</label>
                             <input
                                 type="text"
                                 className="form-input"
@@ -371,10 +500,11 @@ function AnimalModal({
                                     onChange={e => setFormData({
                                         ...formData,
                                         species_id: parseInt(e.target.value),
-                                        breed_id: null
+                                        breed_id: 0
                                     })}
                                     required
                                 >
+                                    <option value="">Selecione...</option>
                                     {speciesList.map(s => (
                                         <option key={s.id} value={s.id}>{s.name}</option>
                                     ))}
@@ -387,8 +517,9 @@ function AnimalModal({
                                     value={formData.breed_id || ''}
                                     onChange={e => setFormData({
                                         ...formData,
-                                        breed_id: e.target.value ? parseInt(e.target.value) : null
+                                        breed_id: e.target.value ? parseInt(e.target.value) : 0
                                     })}
+                                    required
                                 >
                                     <option value="">Selecione...</option>
                                     {breeds?.map(b => (
@@ -406,7 +537,7 @@ function AnimalModal({
                                     value={formData.gender}
                                     onChange={e => setFormData({ ...formData, gender: e.target.value })}
                                 >
-                                    <option value="M">Macho</option>
+                                    <option value="">Selecione...</option>
                                     <option value="F">Fêmea</option>
                                     <option value="U">Indefinido</option>
                                 </select>
@@ -431,11 +562,143 @@ function AnimalModal({
                                 />
                             </div>
                         </div>
+
+                        {/* Tutor Search Field */}
+                        <div className="form-group relative">
+                            <label className="form-label">Tutor do Pet *</label>
+
+                            {/* Search Input - only visible when no tutor selected */}
+                            {!selectedTutor && (
+                                <>
+                                    <input
+                                        id="tutor-search-input"
+                                        type="text"
+                                        className="form-input"
+                                        value={tutorSearch}
+                                        onChange={e => {
+                                            setTutorSearch(e.target.value);
+                                            setShowTutorDropdown(true);
+                                            if (!e.target.value) {
+                                                setFormData({ ...formData, tutor_id: 0 });
+                                                setSelectedTutor(null);
+                                            }
+                                        }}
+                                        onFocus={() => setShowTutorDropdown(true)}
+                                        onBlur={() => setTimeout(() => setShowTutorDropdown(false), 200)}
+                                        placeholder="Buscar tutor por nome..."
+                                        autoComplete="off"
+                                    />
+
+                                    {/* Tutor Dropdown */}
+                                    {showTutorDropdown && tutorSearch.length >= 2 && tutorResults.length > 0 && (
+                                        <div className="fixed z-[9999] w-full bg-white border rounded-lg shadow-xl max-h-48 overflow-y-auto mt-1"
+                                            style={{
+                                                top: document.getElementById('tutor-search-input')?.getBoundingClientRect().bottom || 0,
+                                                left: document.getElementById('tutor-search-input')?.getBoundingClientRect().left || 0,
+                                                width: document.getElementById('tutor-search-input')?.getBoundingClientRect().width || 300
+                                            }}
+                                        >
+                                            {tutorResults.map(tutor => (
+                                                <button
+                                                    key={tutor.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedTutor({
+                                                            id: tutor.id,
+                                                            name: tutor.name,
+                                                            cpf: tutor.cpf,
+                                                            is_linked: tutor.is_linked
+                                                        });
+                                                        setFormData({ ...formData, tutor_id: tutor.id });
+                                                        setTutorSearch(tutor.name);
+                                                        setShowTutorDropdown(false);
+                                                    }}
+                                                    className="w-full text-left px-4 py-2 hover:bg-gray-50 focus:outline-none focus:bg-gray-50"
+                                                >
+                                                    <div className="font-medium text-gray-900">{tutor.name}</div>
+                                                    <div className="text-sm text-gray-500">
+                                                        CPF: {tutor.cpf || 'Não informado'}
+                                                    </div>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {showTutorDropdown && tutorSearch.length >= 2 && tutorResults.length === 0 && (
+                                        <div className="absolute z-50 w-full bg-white border rounded-lg shadow-lg p-3 text-gray-500 text-sm mt-1">
+                                            Nenhum tutor encontrado
+                                        </div>
+                                    )}
+
+                                </>
+                            )}
+
+                            {selectedTutor && (
+                                <div className="mt-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                                    <div className="flex justify-between items-start">
+                                        <div className="flex-1">
+                                            <div className="font-medium text-blue-900">{selectedTutor.name}</div>
+                                            <div className="text-sm text-blue-700">CPF: {selectedTutor.cpf}</div>
+                                        </div>
+                                    </div>
+
+                                    {/* Action Links */}
+                                    <div className="mt-3 flex gap-3 border-t border-blue-200 pt-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowTutorDetailsModal(true)}
+                                            className="text-sm text-blue-600 hover:text-blue-800 font-medium underline"
+                                        >
+                                            📋 Ficha do Tutor
+                                        </button>
+
+                                        {!selectedTutor.is_linked && (
+                                            <button
+                                                type="button"
+                                                onClick={handlePullTutor}
+                                                disabled={isPulling}
+                                                className="text-sm text-yellow-600 hover:text-yellow-800 font-medium underline disabled:opacity-50 disabled:cursor-not-allowed"
+                                            >
+                                                {isPulling ? '⏳ Puxando cadastro...' : '🔗 Puxar Cadastro'}
+                                            </button>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            onClick={handleTrocarTutor}
+                                            className="text-sm text-red-600 hover:text-red-800 font-medium underline"
+                                        >
+                                            🔄 Trocar Tutor
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Microchip Field */}
+                        <div className="form-group">
+                            <label className="form-label">Microchip</label>
+                            <input
+                                type="text"
+                                className="form-input"
+                                value={formData.microchip}
+                                onChange={e => setFormData({ ...formData, microchip: e.target.value })}
+                                placeholder="Número do microchip (opcional)"
+                            />
+                        </div>
                     </div>
 
                     <div className="modal-footer">
                         <button type="button" onClick={onClose} className="btn btn-secondary">
                             Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={mutation.isPending}
+                            onClick={(e: any) => handleSubmit(e, true)}
+                        >
+                            {mutation.isPending ? 'Salvando...' : 'Salvar e Continuar'}
                         </button>
                         <button
                             type="submit"
@@ -447,6 +710,14 @@ function AnimalModal({
                     </div>
                 </form>
             </div>
+
+            {/* Tutor Details Modal - Overlay on top */}
+            {showTutorDetailsModal && selectedTutor && (
+                <TutorDetailsModal
+                    tutorId={selectedTutor.id}
+                    onClose={() => setShowTutorDetailsModal(false)}
+                />
+            )}
         </div>
     )
 }

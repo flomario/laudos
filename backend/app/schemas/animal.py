@@ -40,6 +40,7 @@ class AnimalUpdate(BaseModel):
     microchip: Optional[str] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
+    deceased_at: Optional[datetime] = None
 
 
 class AnimalResponse(BaseModel):
@@ -61,6 +62,8 @@ class AnimalResponse(BaseModel):
     created_by: Optional[int] = None
     created_at: datetime
     updated_at: datetime
+    tutor_name: Optional[str] = None
+    clinic_name: Optional[str] = None
     
     class Config:
         from_attributes = True
