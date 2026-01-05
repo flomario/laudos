@@ -12,7 +12,7 @@ from app.db.database import get_db
 from app.core.deps import get_current_user, get_current_super_or_admin
 from app.models import Animal, AnimalLog, Species, Breed, Tutor, User, UserType
 from app.schemas.animal import (
-    AnimalCreate, AnimalUpdate, AnimalResponse, 
+    AnimalCreate, AnimalUpdate, AnimalResponse, AnimalDetailResponse, AnimalListResponse,
     AnimalList, AnimalLogResponse
 )
 
@@ -53,6 +53,7 @@ async def list_animals(
     per_page: int = Query(20, ge=1, le=100),
     search: Optional[str] = None,
     species_id: Optional[int] = None,
+    breed_id: Optional[int] = None,
     tutor_id: Optional[int] = None,
     is_active: Optional[bool] = True,
     current_user: User = Depends(get_current_user),
@@ -80,6 +81,10 @@ async def list_animals(
     if species_id:
         query = query.filter(Animal.species_id == species_id)
     
+    # Filtro por raça
+    if breed_id:
+        query = query.filter(Animal.breed_id == breed_id)
+    
     # Filtro por tutor
     if tutor_id:
         query = query.filter(Animal.tutor_id == tutor_id)
@@ -91,12 +96,14 @@ async def list_animals(
     # Contagem total
     total = query.count()
     
+    # Ordenação
+    query = query.order_by(Animal.name)
+    
     # Paginação
-    offset = (page - 1) * per_page
-    animals = query.order_by(Animal.name).offset(offset).limit(per_page).all()
+    items = query.offset((page - 1) * per_page).limit(per_page).all()
     
     return AnimalList(
-        items=[animal_to_response(a) for a in animals],
+        items=[animal_to_response(item) for item in items],
         total=total,
         page=page,
         per_page=per_page,
@@ -104,14 +111,20 @@ async def list_animals(
     )
 
 
-@router.get("/{animal_id}", response_model=AnimalResponse)
+@router.get("/{animal_id}", response_model=AnimalDetailResponse)
 async def get_animal(
     animal_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Obtém um animal por ID."""
-    animal = db.query(Animal).filter(Animal.id == animal_id).first()
+    from sqlalchemy.orm import joinedload
+    
+    animal = db.query(Animal).options(
+        joinedload(Animal.species),
+        joinedload(Animal.breed),
+        joinedload(Animal.tutor).joinedload(Tutor.clinics)
+    ).filter(Animal.id == animal_id).first()
     
     if not animal:
         raise HTTPException(
@@ -127,7 +140,7 @@ async def get_animal(
                 detail="Acesso negado"
             )
     
-    return AnimalResponse.model_validate(animal)
+    return AnimalDetailResponse.model_validate(animal)
 
 
 @router.get("/{animal_id}/logs", response_model=list[AnimalLogResponse])

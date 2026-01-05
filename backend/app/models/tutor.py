@@ -50,6 +50,7 @@ class Tutor(BaseModel):
     clinic = relationship("Clinic", backref="tutors")
     animals = relationship("Animal", back_populates="tutor")
     observations = relationship("TutorObservation", back_populates="tutor", order_by="desc(TutorObservation.created_at)")
+    clinics = relationship("Clinic", secondary="clinic_tutor", viewonly=True)
     
     def __repr__(self):
         return f"<Tutor(id={self.id}, name='{self.name}', cpf='{self.cpf}')>"

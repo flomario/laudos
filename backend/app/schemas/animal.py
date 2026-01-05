@@ -69,6 +69,64 @@ class AnimalResponse(BaseModel):
         from_attributes = True
 
 
+# Simple nested schemas for list display
+class TutorBasicNested(BaseModel):
+    """Simplified tutor info for list display."""
+    id: int
+    name: str
+    
+    class Config:
+        from_attributes = True
+
+
+# Enhanced AnimalResponse with tutor for list
+class AnimalListResponse(AnimalResponse):
+    """Animal response with tutor info for list display."""
+    tutor: Optional[TutorBasicNested] = None
+
+
+# Nested object schemas
+class SpeciesNested(BaseModel):
+    id: int
+    name: str
+    
+    class Config:
+        from_attributes = True
+
+
+class BreedNested(BaseModel):
+    id: int
+    name: str
+    
+    class Config:
+        from_attributes = True
+
+
+class ClinicNested(BaseModel):
+    id: int
+    name: str
+    
+    class Config:
+        from_attributes = True
+
+
+class TutorNested(BaseModel):
+    id: int
+    name: str
+    cpf: Optional[str] = None
+    clinics: Optional[list[ClinicNested]] = None
+    
+    class Config:
+        from_attributes = True
+
+
+class AnimalDetailResponse(AnimalResponse):
+    """Schema de resposta com dados completos e relações."""
+    species: Optional[SpeciesNested] = None
+    breed: Optional[BreedNested] = None
+    tutor: Optional[TutorNested] = None
+
+
 class AnimalWithRelations(AnimalResponse):
     """Schema de resposta com relações."""
     species_name: Optional[str] = None

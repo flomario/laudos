@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
 import TutorDetailsModal from '../components/TutorDetailsModal'
+import AnimalDetailsModal from '../components/AnimalDetailsModal'
 import {
     PlusIcon,
     MagnifyingGlassIcon,
@@ -27,6 +28,7 @@ interface Animal {
     microchip?: string
     is_active: boolean
     created_at: string
+    tutor?: { id: number; name: string }
 }
 
 interface Species {
@@ -61,9 +63,11 @@ export default function Animals() {
     const [showSpeciesModal, setShowSpeciesModal] = useState(false)
     const [showBreedsModal, setShowBreedsModal] = useState(false)
     const [editingAnimal, setEditingAnimal] = useState<Animal | null>(null)
+    const [selectedAnimalId, setSelectedAnimalId] = useState<number | null>(null)
+    const [showAnimalDetailsModal, setShowAnimalDetailsModal] = useState(false)
 
     // Fetch current user
-    const { data: user } = useQuery<{ id: number; name: string; clinic_id: number }>({
+    const { data: user } = useQuery<{ id: number; name: string; clinic_id: number; user_type: string }>({
         queryKey: ['current-user'],
         queryFn: async () => {
             const res = await api.get('/api/auth/me')
@@ -213,10 +217,25 @@ export default function Animals() {
                                 data?.items.map((animal) => (
                                     <tr key={animal.id}>
                                         <td className="font-medium">
-                                            <div className="flex items-center gap-2">
-                                                <span className="text-xl">🐾</span>
-                                                {animal.name}
-                                            </div>
+                                            <button
+                                                onClick={() => {
+                                                    setSelectedAnimalId(animal.id);
+                                                    setShowAnimalDetailsModal(true);
+                                                }}
+                                                className="flex items-center gap-2 text-left hover:text-primary-600 transition-colors w-full"
+                                            >
+                                                <div className="flex flex-col">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-xl">🐾</span>
+                                                        <span className="underline decoration-dotted underline-offset-2">{animal.name}</span>
+                                                    </div>
+                                                    {animal.tutor && (
+                                                        <span className="text-sm text-gray-500 ml-7">
+                                                            {animal.tutor.name}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </button>
                                         </td>
                                         <td>{getSpeciesName(animal.species_id)}</td>
                                         <td>{genderLabels[animal.gender] || animal.gender}</td>
@@ -235,8 +254,12 @@ export default function Animals() {
                                                 <PencilSquareIcon className="w-5 h-5" />
                                             </button>
                                             <button
-                                                onClick={() => handleDelete(animal)}
-                                                className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded"
+                                                onClick={() => user?.user_type === 'super' || user?.user_type === 'admin' ? handleDelete(animal) : undefined}
+                                                disabled={user?.user_type !== 'super' && user?.user_type !== 'admin'}
+                                                className={`p-1.5 rounded ${user?.user_type === 'super' || user?.user_type === 'admin'
+                                                    ? 'text-gray-500 hover:text-red-600 hover:bg-red-50 cursor-pointer'
+                                                    : 'text-gray-300 cursor-not-allowed'
+                                                    }`}
                                             >
                                                 <TrashIcon className="w-5 h-5" />
                                             </button>
@@ -294,6 +317,14 @@ export default function Animals() {
                 <BreedsModal
                     speciesList={speciesList || []}
                     onClose={() => setShowBreedsModal(false)}
+                />
+            )}
+
+            {/* Animal Details Modal */}
+            {showAnimalDetailsModal && selectedAnimalId && (
+                <AnimalDetailsModal
+                    animalId={selectedAnimalId}
+                    onClose={() => setShowAnimalDetailsModal(false)}
                 />
             )}
         </div>
@@ -538,8 +569,8 @@ function AnimalModal({
                                     onChange={e => setFormData({ ...formData, gender: e.target.value })}
                                 >
                                     <option value="">Selecione...</option>
+                                    <option value="M">Macho</option>
                                     <option value="F">Fêmea</option>
-                                    <option value="U">Indefinido</option>
                                 </select>
                             </div>
                             <div className="form-group">
