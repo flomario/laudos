@@ -28,7 +28,9 @@ interface Animal {
     microchip?: string
     is_active: boolean
     created_at: string
-    tutor?: { id: number; name: string }
+    tutor_name?: string
+    tutor_animals_count?: number
+    tutor_clinic_name?: string
 }
 
 interface Species {
@@ -229,10 +231,20 @@ export default function Animals() {
                                                         <span className="text-xl">🐾</span>
                                                         <span className="underline decoration-dotted underline-offset-2">{animal.name}</span>
                                                     </div>
-                                                    {animal.tutor && (
-                                                        <span className="text-sm text-gray-500 ml-7">
-                                                            {animal.tutor.name}
-                                                        </span>
+                                                    {animal.tutor_name && (
+                                                        <div className="flex flex-col ml-7">
+                                                            <span className="text-sm text-gray-500">
+                                                                {animal.tutor_name}
+                                                                {animal.tutor_animals_count !== undefined && (
+                                                                    <span className="ml-1">({String(animal.tutor_animals_count).padStart(2, '0')})</span>
+                                                                )}
+                                                            </span>
+                                                            {(user?.user_type === 'super' || user?.user_type === 'admin') && animal.tutor_clinic_name && (
+                                                                <span className="text-xs text-gray-400">
+                                                                    {animal.tutor_clinic_name}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     )}
                                                 </div>
                                             </button>

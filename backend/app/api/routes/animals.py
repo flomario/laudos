@@ -40,6 +40,19 @@ def animal_to_response(animal: Animal) -> AnimalResponse:
     
     if animal.tutor:
         data.tutor_name = animal.tutor.name
+        data.tutor_animals_count = len(animal.tutor.animals) if animal.tutor.animals else 0
+        
+        # Buscar última clínica vinculada (ordenado por shared_at DESC)
+        if animal.tutor.shared_with_clinics:
+            # shared_with_clinics é a relação via ClinicTutor, ordenar por mais recente
+            last_link = sorted(animal.tutor.shared_with_clinics, 
+                              key=lambda x: x.shared_at if x.shared_at else x.id, 
+                              reverse=True)[0] if animal.tutor.shared_with_clinics else None
+            if last_link and last_link.clinic:
+                data.tutor_clinic_name = last_link.clinic.name
+        elif animal.tutor.clinic:
+            # Fallback para clínica de origem se não houver compartilhamentos
+            data.tutor_clinic_name = animal.tutor.clinic.name
     
     if animal.clinic:
         data.clinic_name = animal.clinic.name

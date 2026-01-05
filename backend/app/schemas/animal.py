@@ -63,6 +63,8 @@ class AnimalResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     tutor_name: Optional[str] = None
+    tutor_animals_count: Optional[int] = None
+    tutor_clinic_name: Optional[str] = None
     clinic_name: Optional[str] = None
     
     class Config:
