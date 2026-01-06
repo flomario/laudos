@@ -60,3 +60,10 @@ loguru>=0.7.2
 python-dateutil>=2.9.0
 reportlab>=4.2.0
 openpyxl>=3.1.0
+
+# ========================================
+# Google Drive API
+# ========================================
+google-api-python-client>=2.100.0
+google-auth-httplib2>=0.2.0
+google-auth-oauthlib>=1.2.0

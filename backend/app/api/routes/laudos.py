@@ -22,25 +22,28 @@ router = APIRouter(prefix="/laudos", tags=["Laudos"])
 
 def generate_protocol(db: Session) -> str:
     """
-    Gera um protocolo único no formato AAAAMMDD-NNNNN.
+    Gera um protocolo único no formato AAAAMMDD-NNNNNN.
     
-    Exemplo: 20251231-00001
+    Exemplo: 20251231-000001
     """
     today = datetime.now().strftime("%Y%m%d")
     
-    # Buscar último protocolo do dia
+    # Buscar último protocolo (número global, não reinicia por dia)
     last = db.query(Laudo).filter(
-        Laudo.protocolo.like(f"{today}-%")
-    ).order_by(Laudo.protocolo.desc()).first()
+        Laudo.protocolo.isnot(None)
+    ).order_by(Laudo.id.desc()).first()
     
     if last and last.protocolo:
         # Extrair número e incrementar
-        last_num = int(last.protocolo.split("-")[1])
-        new_num = last_num + 1
+        try:
+            last_num = int(last.protocolo.split("-")[1])
+            new_num = last_num + 1
+        except (IndexError, ValueError):
+            new_num = 1
     else:
         new_num = 1
     
-    return f"{today}-{new_num:05d}"
+    return f"{today}-{new_num:06d}"
 
 
 @router.get("", response_model=LaudoList)
@@ -232,7 +235,7 @@ async def create_laudo(
                 data.tutor_id = data.tutor_id or animal.tutor_id
     
     laudo = Laudo(
-        **data.model_dump(exclude={"paciente_nome", "paciente_especie", "paciente_raca", "tutor_nome", "tutor_telefone"}),
+        **data.model_dump(exclude={"paciente_nome", "paciente_especie", "paciente_raca", "tutor_nome", "tutor_telefone", "status", "prioridade"}),
         protocolo=protocolo,
         clinic_id=current_user.clinic_id,
         created_by=current_user.id,

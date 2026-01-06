@@ -46,9 +46,11 @@ interface Tutor {
 }
 
 interface LinkedClinic {
-    id: number
+    link_id: number      // 0 = clínica original, >0 = ID do ClinicTutor
+    clinic_id: number
     name: string
     is_original: boolean
+    shared_at: string | null
 }
 
 interface TutorObservation {
@@ -1050,7 +1052,7 @@ export function TutorModal({
 // Clinic Links Modal Component
 function ClinicLinksModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void }) {
     const queryClient = useQueryClient()
-    const [selectedClinicIds, setSelectedClinicIds] = useState<number[]>([])
+    const [selectedLinkIds, setSelectedLinkIds] = useState<number[]>([])
     const [error, setError] = useState('')
 
     // Fetch linked clinics
@@ -1062,17 +1064,17 @@ function ClinicLinksModal({ tutor, onClose }: { tutor: Tutor; onClose: () => voi
         }
     })
 
-    // Initialize selected clinics when data loads
+    // Initialize selected links when data loads
     useEffect(() => {
         if (clinicsData?.clinics) {
-            setSelectedClinicIds(clinicsData.clinics.map(c => c.id))
+            setSelectedLinkIds(clinicsData.clinics.map(c => c.link_id))
         }
     }, [clinicsData])
 
     // Update mutation
     const mutation = useMutation({
-        mutationFn: async (clinicIds: number[]) => {
-            await api.patch(`/api/tutors/${tutor.id}/clinics`, clinicIds)
+        mutationFn: async (linkIds: number[]) => {
+            await api.patch(`/api/tutors/${tutor.id}/clinics`, linkIds)
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['tutors'] })
@@ -1084,28 +1086,35 @@ function ClinicLinksModal({ tutor, onClose }: { tutor: Tutor; onClose: () => voi
         }
     })
 
-    const handleToggleClinic = (clinicId: number) => {
-        setSelectedClinicIds(prev => {
-            if (prev.includes(clinicId)) {
-                return prev.filter(id => id !== clinicId)
+    const handleToggleLink = (linkId: number) => {
+        setSelectedLinkIds(prev => {
+            if (prev.includes(linkId)) {
+                return prev.filter(id => id !== linkId)
             } else {
-                return [...prev, clinicId]
+                return [...prev, linkId]
             }
         })
     }
 
     const handleSave = () => {
-        if (selectedClinicIds.length === 0) {
+        if (selectedLinkIds.length === 0) {
             setError('O tutor deve ter pelo menos 1 clínica vinculada')
             return
         }
-        mutation.mutate(selectedClinicIds)
+        mutation.mutate(selectedLinkIds)
     }
 
-    // Check if a clinic can be unchecked (at least 1 must remain)
-    const canUncheck = (clinicId: number) => {
-        if (!selectedClinicIds.includes(clinicId)) return true
-        return selectedClinicIds.length > 1
+    // Check if a link can be unchecked (at least 1 must remain)
+    const canUncheck = (linkId: number) => {
+        if (!selectedLinkIds.includes(linkId)) return true
+        return selectedLinkIds.length > 1
+    }
+
+    // Format date
+    const formatDate = (dateStr: string | null) => {
+        if (!dateStr) return ''
+        const date = new Date(dateStr)
+        return date.toLocaleDateString('pt-BR')
     }
 
     return (
@@ -1135,13 +1144,13 @@ function ClinicLinksModal({ tutor, onClose }: { tutor: Tutor; onClose: () => voi
                         </div>
                     ) : (
                         <div className="space-y-2">
-                            {clinicsData?.clinics.map(clinic => {
-                                const isSelected = selectedClinicIds.includes(clinic.id)
-                                const canToggle = canUncheck(clinic.id)
+                            {clinicsData?.clinics.map((clinic, index) => {
+                                const isSelected = selectedLinkIds.includes(clinic.link_id)
+                                const canToggle = canUncheck(clinic.link_id)
 
                                 return (
                                     <label
-                                        key={clinic.id}
+                                        key={`${clinic.link_id}-${index}`}
                                         className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${isSelected
                                             ? 'bg-primary-50 border-primary-200'
                                             : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
@@ -1151,14 +1160,21 @@ function ClinicLinksModal({ tutor, onClose }: { tutor: Tutor; onClose: () => voi
                                             type="checkbox"
                                             className="w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
                                             checked={isSelected}
-                                            onChange={() => canToggle && handleToggleClinic(clinic.id)}
+                                            onChange={() => canToggle && handleToggleLink(clinic.link_id)}
                                             disabled={!canToggle}
                                         />
-                                        <div className="flex-1">
-                                            <span className="font-medium text-gray-900">{clinic.name}</span>
-                                            {clinic.is_original && (
-                                                <span className="ml-2 text-xs text-primary-600 bg-primary-100 px-2 py-0.5 rounded">
-                                                    Clínica Original
+                                        <div className="flex-1 flex items-center justify-between">
+                                            <div>
+                                                <span className="font-medium text-gray-900">{clinic.name}</span>
+                                                {clinic.is_original && (
+                                                    <span className="ml-2 text-xs text-primary-600 bg-primary-100 px-2 py-0.5 rounded">
+                                                        Clínica Original
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {clinic.shared_at && (
+                                                <span className="text-xs text-gray-400">
+                                                    {formatDate(clinic.shared_at)}
                                                 </span>
                                             )}
                                         </div>
@@ -1168,7 +1184,7 @@ function ClinicLinksModal({ tutor, onClose }: { tutor: Tutor; onClose: () => voi
                         </div>
                     )}
 
-                    {selectedClinicIds.length === 1 && (
+                    {selectedLinkIds.length === 1 && (
                         <p className="text-xs text-yellow-600 mt-3">
                             ⚠️ O tutor deve permanecer vinculado a pelo menos 1 clínica.
                         </p>
@@ -1182,7 +1198,7 @@ function ClinicLinksModal({ tutor, onClose }: { tutor: Tutor; onClose: () => voi
                     <button
                         onClick={handleSave}
                         className="btn btn-primary"
-                        disabled={mutation.isPending || selectedClinicIds.length === 0}
+                        disabled={mutation.isPending || selectedLinkIds.length === 0}
                     >
                         {mutation.isPending ? 'Salvando...' : 'Salvar'}
                     </button>

@@ -580,7 +580,7 @@ async def list_tutor_clinics(
 ):
     """
     Lista todas as clínicas vinculadas a um tutor.
-    Retorna a clínica original + clínicas compartilhadas.
+    Retorna a clínica original + clínicas compartilhadas com link_id e data.
     """
     from app.models import Clinic
     
@@ -594,23 +594,30 @@ async def list_tutor_clinics(
     
     clinics = []
     
-    # Clínica original
+    # Clínica original (link_id = 0 para identificar)
     if tutor.clinic_id and tutor.clinic:
         clinics.append({
-            "id": tutor.clinic.id,
+            "link_id": 0,  # 0 indica clínica original
+            "clinic_id": tutor.clinic.id,
             "name": tutor.clinic.name,
-            "is_original": True
+            "is_original": True,
+            "shared_at": tutor.created_at.isoformat() if tutor.created_at else None
         })
     
-    # Clínicas compartilhadas
-    shares = db.query(ClinicTutor).filter(ClinicTutor.tutor_id == tutor_id).all()
+    # Clínicas compartilhadas - cada vínculo individualmente
+    shares = db.query(ClinicTutor).filter(
+        ClinicTutor.tutor_id == tutor_id
+    ).order_by(ClinicTutor.shared_at.asc()).all()
+    
     for share in shares:
         clinic = db.query(Clinic).filter(Clinic.id == share.clinic_id).first()
         if clinic:
             clinics.append({
-                "id": clinic.id,
+                "link_id": share.id,  # ID do vínculo para deletar individualmente
+                "clinic_id": clinic.id,
                 "name": clinic.name,
-                "is_original": False
+                "is_original": False,
+                "shared_at": share.shared_at.isoformat() if share.shared_at else None
             })
     
     return {"clinics": clinics, "count": len(clinics)}
@@ -619,15 +626,16 @@ async def list_tutor_clinics(
 @router.patch("/{tutor_id}/clinics")
 async def update_tutor_clinics(
     tutor_id: int,
-    clinic_ids: list[int],
+    link_ids: list[int],
     current_user: User = Depends(get_current_super_or_admin),
     db: Session = Depends(get_db)
 ):
     """
     Atualiza as clínicas vinculadas a um tutor.
     
-    Recebe uma lista de clinic_ids que devem permanecer vinculadas.
-    Remove as clínicas que não estão na lista (exceto a original).
+    Recebe uma lista de link_ids que devem permanecer vinculadas.
+    link_id = 0 representa a clínica original (não pode ser removida).
+    Outros link_ids são IDs da tabela ClinicTutor.
     """
     from app.models import Clinic
     
@@ -639,30 +647,26 @@ async def update_tutor_clinics(
             detail="Tutor não encontrado"
         )
     
-    # Validar que pelo menos 1 clínica deve permanecer
-    if len(clinic_ids) == 0:
+    # Validar que pelo menos 1 link deve permanecer
+    if len(link_ids) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="O tutor deve ter pelo menos 1 clínica vinculada"
         )
     
-    # A clínica original não pode ser removida via este endpoint
-    if tutor.clinic_id and tutor.clinic_id not in clinic_ids:
+    # A clínica original (link_id = 0) não pode ser removida
+    if tutor.clinic_id and 0 not in link_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Não é possível desvincular o tutor da clínica original. Use excluir."
         )
     
-    # Obter clínicas compartilhadas atuais
+    # Obter todos os vínculos compartilhados
     current_shares = db.query(ClinicTutor).filter(ClinicTutor.tutor_id == tutor_id).all()
-    current_shared_ids = {share.clinic_id for share in current_shares}
     
-    # IDs para manter (excluindo a clínica original)
-    new_shared_ids = {cid for cid in clinic_ids if cid != tutor.clinic_id}
-    
-    # Remover clínicas que não estão mais na lista
+    # Remover vínculos que não estão na lista de link_ids
     for share in current_shares:
-        if share.clinic_id not in new_shared_ids:
+        if share.id not in link_ids:
             db.delete(share)
     
     db.commit()

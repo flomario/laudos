@@ -40,6 +40,7 @@ def animal_to_response(animal: Animal) -> AnimalResponse:
     
     if animal.tutor:
         data.tutor_name = animal.tutor.name
+        data.tutor_cpf = animal.tutor.cpf
         data.tutor_animals_count = len(animal.tutor.animals) if animal.tutor.animals else 0
         
         # Buscar última clínica vinculada (ordenado por shared_at DESC)
@@ -50,9 +51,11 @@ def animal_to_response(animal: Animal) -> AnimalResponse:
                               reverse=True)[0] if animal.tutor.shared_with_clinics else None
             if last_link and last_link.clinic:
                 data.tutor_clinic_name = last_link.clinic.name
+                data.tutor_last_clinic_id = last_link.clinic.id
         elif animal.tutor.clinic:
             # Fallback para clínica de origem se não houver compartilhamentos
             data.tutor_clinic_name = animal.tutor.clinic.name
+            data.tutor_last_clinic_id = animal.tutor.clinic.id
     
     if animal.clinic:
         data.clinic_name = animal.clinic.name
@@ -81,12 +84,13 @@ async def list_animals(
     if current_user.user_type != UserType.SUPER:
         query = query.filter(Animal.clinic_id == current_user.clinic_id)
     
-    # Filtro por busca
+    # Filtro por busca (nome animal, microchip ou nome do tutor)
     if search:
-        query = query.filter(
+        query = query.outerjoin(Tutor, Animal.tutor_id == Tutor.id).filter(
             or_(
                 Animal.name.ilike(f"%{search}%"),
-                Animal.microchip.ilike(f"%{search}%")
+                Animal.microchip.ilike(f"%{search}%"),
+                Tutor.name.ilike(f"%{search}%")
             )
         )
     

@@ -692,7 +692,7 @@ function AnimalModal({
                                             onClick={() => setShowTutorDetailsModal(true)}
                                             className="text-sm text-blue-600 hover:text-blue-800 font-medium underline"
                                         >
-                                            📋 Ficha do Tutor
+                                            Ficha do Tutor
                                         </button>
 
                                         {!selectedTutor.is_linked && (
@@ -702,7 +702,7 @@ function AnimalModal({
                                                 disabled={isPulling}
                                                 className="text-sm text-yellow-600 hover:text-yellow-800 font-medium underline disabled:opacity-50 disabled:cursor-not-allowed"
                                             >
-                                                {isPulling ? '⏳ Puxando cadastro...' : '🔗 Puxar Cadastro'}
+                                                {isPulling ? 'Puxando cadastro...' : 'Puxar Cadastro'}
                                             </button>
                                         )}
 
@@ -711,7 +711,7 @@ function AnimalModal({
                                             onClick={handleTrocarTutor}
                                             className="text-sm text-red-600 hover:text-red-800 font-medium underline"
                                         >
-                                            🔄 Trocar Tutor
+                                            Trocar Tutor
                                         </button>
                                     </div>
                                 </div>

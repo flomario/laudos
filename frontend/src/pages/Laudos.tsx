@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
-import {
-    PlusIcon,
-    XMarkIcon
-} from '@heroicons/react/24/outline'
+import NewLaudoModal from '../components/NewLaudoModal'
+import EditLaudoModal from '../components/EditLaudoModal'
+import ExamTypesModal from '../components/ExamTypesModal'
+import { PlusIcon, PencilSquareIcon } from '@heroicons/react/24/outline'
 
 interface Laudo {
     id: number
@@ -24,16 +24,6 @@ interface KanbanColumn {
     items: Laudo[]
 }
 
-interface Species {
-    id: number
-    name: string
-}
-
-interface ExamType {
-    id: number
-    name: string
-}
-
 const priorityColors = {
     alta: 'bg-red-100 text-red-800 border-red-200',
     media: 'bg-yellow-100 text-yellow-800 border-yellow-200',
@@ -49,6 +39,8 @@ const statusColors = {
 export default function Laudos() {
     const [view, setView] = useState<'kanban' | 'list'>('kanban')
     const [showModal, setShowModal] = useState(false)
+    const [showExamTypesModal, setShowExamTypesModal] = useState(false)
+    const [editingLaudoId, setEditingLaudoId] = useState<number | null>(null)
 
     const queryClient = useQueryClient()
 
@@ -60,6 +52,17 @@ export default function Laudos() {
         }
     })
 
+    // Buscar usuário atual
+    const { data: user } = useQuery<{ id: number; name: string; user_type: string }>({
+        queryKey: ['current-user'],
+        queryFn: async () => {
+            const response = await api.get('/api/auth/me')
+            return response.data
+        }
+    })
+
+    const isAdminOrSuper = user?.user_type === 'admin' || user?.user_type === 'super'
+
     const updateStatusMutation = useMutation({
         mutationFn: async ({ id, status }: { id: number; status: string }) => {
             return api.patch(`/api/laudos/${id}/status`, { status })
@@ -69,8 +72,9 @@ export default function Laudos() {
         }
     })
 
-    const handleCardClick = (_laudo: Laudo) => {
-        // TODO: Open detail modal
+    const handleEditLaudo = (laudo: Laudo, e: React.MouseEvent) => {
+        e.stopPropagation()
+        setEditingLaudoId(laudo.id)
     }
 
     const handleDragStart = (e: React.DragEvent, laudo: Laudo) => {
@@ -123,6 +127,11 @@ export default function Laudos() {
                             Lista
                         </button>
                     </div>
+                    {isAdminOrSuper && (
+                        <button onClick={() => setShowExamTypesModal(true)} className="btn btn-secondary">
+                            Tipos de Exame
+                        </button>
+                    )}
                     <button onClick={() => setShowModal(true)} className="btn btn-primary">
                         <PlusIcon className="w-5 h-5" />
                         Novo Laudo
@@ -162,16 +171,24 @@ export default function Laudos() {
                                         key={laudo.id}
                                         draggable
                                         onDragStart={(e) => handleDragStart(e, laudo)}
-                                        onClick={() => handleCardClick(laudo)}
                                         className={`kanban-card border-l-4 ${statusColors[laudo.status as keyof typeof statusColors] || ''}`}
                                     >
                                         <div className="flex items-start justify-between mb-2">
                                             <span className="text-xs text-gray-500 font-mono">
                                                 {laudo.protocolo}
                                             </span>
-                                            <span className={`badge ${priorityColors[laudo.prioridade as keyof typeof priorityColors] || 'badge-gray'}`}>
-                                                {laudo.prioridade}
-                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <span className={`badge ${priorityColors[laudo.prioridade as keyof typeof priorityColors] || 'badge-gray'}`}>
+                                                    {laudo.prioridade}
+                                                </span>
+                                                <button
+                                                    onClick={(e) => handleEditLaudo(laudo, e)}
+                                                    className="text-gray-400 hover:text-blue-600 transition-colors"
+                                                    title="Editar laudo"
+                                                >
+                                                    <PencilSquareIcon className="w-4 h-4" />
+                                                </button>
+                                            </div>
                                         </div>
                                         <h4 className="font-medium text-gray-900 mb-2 line-clamp-2">
                                             {laudo.titulo}
@@ -198,222 +215,19 @@ export default function Laudos() {
             {showModal && (
                 <NewLaudoModal onClose={() => setShowModal(false)} />
             )}
-        </div>
-    )
-}
 
-// Modal de Novo Laudo
-function NewLaudoModal({ onClose }: { onClose: () => void }) {
-    const [formData, setFormData] = useState({
-        titulo: '',
-        descricao: '',
-        prioridade: 'media',
-        tipo_exame: '',
-        paciente_nome: '',
-        paciente_especie: '',
-        paciente_raca: '',
-        tutor_nome: '',
-        tutor_telefone: '',
-    })
-    const [error, setError] = useState('')
+            {/* Modal de Edição de Laudo */}
+            {editingLaudoId && (
+                <EditLaudoModal
+                    laudoId={editingLaudoId}
+                    onClose={() => setEditingLaudoId(null)}
+                />
+            )}
 
-    const queryClient = useQueryClient()
-
-    const { data: examTypes } = useQuery<ExamType[]>({
-        queryKey: ['exam-types'],
-        queryFn: async () => {
-            const response = await api.get('/api/exam-types')
-            return response.data
-        }
-    })
-
-    const { data: species } = useQuery<Species[]>({
-        queryKey: ['species'],
-        queryFn: async () => {
-            const response = await api.get('/api/species')
-            return response.data
-        }
-    })
-
-    const mutation = useMutation({
-        mutationFn: async (data: typeof formData) => {
-            return api.post('/api/laudos', data)
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['laudos-kanban'] })
-            queryClient.invalidateQueries({ queryKey: ['laudos-stats'] })
-            onClose()
-        },
-        onError: (err: any) => {
-            setError(err.response?.data?.detail || 'Erro ao criar laudo')
-        }
-    })
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault()
-        mutation.mutate(formData)
-    }
-
-    return (
-        <div className="modal-backdrop" onClick={onClose}>
-            <div className="modal max-w-2xl" onClick={e => e.stopPropagation()}>
-                <div className="modal-header">
-                    <h3 className="modal-title">Novo Laudo</h3>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-                        <XMarkIcon className="w-6 h-6" />
-                    </button>
-                </div>
-
-                <form onSubmit={handleSubmit}>
-                    <div className="modal-body space-y-6 max-h-[70vh] overflow-y-auto">
-                        {error && (
-                            <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg">
-                                {error}
-                            </div>
-                        )}
-
-                        {/* Informações do Laudo */}
-                        <div>
-                            <h4 className="text-sm font-semibold text-gray-700 mb-3 pb-2 border-b">
-                                Informações do Laudo
-                            </h4>
-                            <div className="space-y-4">
-                                <div className="form-group">
-                                    <label className="form-label">Título *</label>
-                                    <input
-                                        type="text"
-                                        className="form-input"
-                                        placeholder="Ex: Radiografia de Tórax"
-                                        value={formData.titulo}
-                                        onChange={e => setFormData({ ...formData, titulo: e.target.value })}
-                                        required
-                                    />
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div className="form-group">
-                                        <label className="form-label">Tipo de Exame</label>
-                                        <select
-                                            className="form-select"
-                                            value={formData.tipo_exame}
-                                            onChange={e => setFormData({ ...formData, tipo_exame: e.target.value })}
-                                        >
-                                            <option value="">Selecione...</option>
-                                            {examTypes?.map(et => (
-                                                <option key={et.id} value={et.name}>{et.name}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div className="form-group">
-                                        <label className="form-label">Prioridade</label>
-                                        <select
-                                            className="form-select"
-                                            value={formData.prioridade}
-                                            onChange={e => setFormData({ ...formData, prioridade: e.target.value })}
-                                        >
-                                            <option value="baixa">Baixa</option>
-                                            <option value="media">Média</option>
-                                            <option value="alta">Alta</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div className="form-group">
-                                    <label className="form-label">Descrição / Achados Clínicos</label>
-                                    <textarea
-                                        className="form-input min-h-[80px]"
-                                        placeholder="Descreva os achados clínicos e suspeitas..."
-                                        value={formData.descricao}
-                                        onChange={e => setFormData({ ...formData, descricao: e.target.value })}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Dados do Paciente */}
-                        <div>
-                            <h4 className="text-sm font-semibold text-gray-700 mb-3 pb-2 border-b">
-                                Dados do Paciente
-                            </h4>
-                            <div className="space-y-4">
-                                <div className="grid grid-cols-3 gap-4">
-                                    <div className="form-group">
-                                        <label className="form-label">Nome do Animal</label>
-                                        <input
-                                            type="text"
-                                            className="form-input"
-                                            value={formData.paciente_nome}
-                                            onChange={e => setFormData({ ...formData, paciente_nome: e.target.value })}
-                                        />
-                                    </div>
-                                    <div className="form-group">
-                                        <label className="form-label">Espécie</label>
-                                        <select
-                                            className="form-select"
-                                            value={formData.paciente_especie}
-                                            onChange={e => setFormData({ ...formData, paciente_especie: e.target.value })}
-                                        >
-                                            <option value="">Selecione...</option>
-                                            {species?.map(s => (
-                                                <option key={s.id} value={s.name}>{s.name}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div className="form-group">
-                                        <label className="form-label">Raça</label>
-                                        <input
-                                            type="text"
-                                            className="form-input"
-                                            value={formData.paciente_raca}
-                                            onChange={e => setFormData({ ...formData, paciente_raca: e.target.value })}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Dados do Tutor */}
-                        <div>
-                            <h4 className="text-sm font-semibold text-gray-700 mb-3 pb-2 border-b">
-                                Dados do Tutor
-                            </h4>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="form-group">
-                                    <label className="form-label">Nome do Tutor</label>
-                                    <input
-                                        type="text"
-                                        className="form-input"
-                                        value={formData.tutor_nome}
-                                        onChange={e => setFormData({ ...formData, tutor_nome: e.target.value })}
-                                    />
-                                </div>
-                                <div className="form-group">
-                                    <label className="form-label">Telefone</label>
-                                    <input
-                                        type="text"
-                                        className="form-input"
-                                        value={formData.tutor_telefone}
-                                        onChange={e => setFormData({ ...formData, tutor_telefone: e.target.value })}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="modal-footer">
-                        <button type="button" onClick={onClose} className="btn btn-secondary">
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit"
-                            className="btn btn-primary"
-                            disabled={mutation.isPending}
-                        >
-                            {mutation.isPending ? 'Criando...' : 'Criar Laudo'}
-                        </button>
-                    </div>
-                </form>
-            </div>
+            {/* Modal de Tipos de Exame */}
+            {showExamTypesModal && (
+                <ExamTypesModal onClose={() => setShowExamTypesModal(false)} />
+            )}
         </div>
     )
 }

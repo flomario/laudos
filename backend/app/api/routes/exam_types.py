@@ -19,14 +19,12 @@ router = APIRouter(prefix="/exam-types", tags=["Tipos de Exame"])
 class ExamTypeCreate(BaseModel):
     name: str
     description: Optional[str] = None
-    template: Optional[str] = None
     is_active: bool = True
 
 
 class ExamTypeUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
-    template: Optional[str] = None
     is_active: Optional[bool] = None
 
 
@@ -34,7 +32,6 @@ class ExamTypeResponse(BaseModel):
     id: int
     name: str
     description: Optional[str] = None
-    template: Optional[str] = None
     is_active: bool
     clinic_id: Optional[int] = None
     created_at: datetime
@@ -47,6 +44,7 @@ class ExamTypeResponse(BaseModel):
 @router.get("", response_model=list[ExamTypeResponse])
 async def list_exam_types(
     include_globals: bool = True,
+    include_inactive: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -55,7 +53,11 @@ async def list_exam_types(
     
     Retorna tipos globais (clinic_id=null) + tipos da clínica do usuário.
     """
-    query = db.query(ExamType).filter(ExamType.is_active == True)
+    query = db.query(ExamType)
+    
+    # Filtrar por ativos (exceto se include_inactive=true)
+    if not include_inactive:
+        query = query.filter(ExamType.is_active == True)
     
     if current_user.user_type != UserType.SUPER:
         if include_globals:
