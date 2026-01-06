@@ -5,13 +5,12 @@ Uses pydicom for DICOM file processing
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Dict, Optional
 import pydicom
 from PIL import Image
 import numpy as np
-
-from app.core.config import settings
 
 
 class DicomProcessor:
@@ -25,6 +24,8 @@ class DicomProcessor:
     Respects PhotometricInterpretation for correct color rendering:
     - MONOCHROME1: White = minimum (inverted)
     - MONOCHROME2: Black = minimum (standard X-ray)
+    
+    Uses system temp directory for temporary files before upload to Google Drive.
     """
     
     # FullHD dimensions
@@ -34,9 +35,6 @@ class DicomProcessor:
     # Thumbnail size
     THUMBNAIL_SIZE = 200
     
-    def __init__(self):
-        self.base_path = Path(settings.STORAGE_LOCAL_PATH)
-    
     def process(self, file_path: str, laudo_id: int) -> Dict:
         """
         Process a DICOM file:
@@ -45,6 +43,7 @@ class DicomProcessor:
         3. Generate thumbnail JPEG (200px)
         
         Returns dict with metadata and generated file paths.
+        Files are created in system temp directory.
         """
         dcm_path = Path(file_path)
         
@@ -62,22 +61,13 @@ class DicomProcessor:
         thumb_path = None
         
         if hasattr(ds, 'pixel_array'):
-            output_dir = self.base_path / f"clinic_{laudo_id}" / "previews"
-            output_dir.mkdir(parents=True, exist_ok=True)
-            
             base_name = dcm_path.stem
             
-            # Generate FullHD quality preview (PNG)
-            preview_path = self._generate_fullhd_preview(
-                ds, 
-                output_dir / f"{base_name}_preview.png"
-            )
+            # Generate FullHD quality preview (PNG) in temp dir
+            preview_path = self._generate_fullhd_preview(ds, base_name)
             
-            # Generate thumbnail (JPEG, 200px)
-            thumb_path = self._generate_thumbnail(
-                ds, 
-                output_dir / f"{base_name}_thumb.jpg"
-            )
+            # Generate thumbnail (JPEG, 200px) in temp dir
+            thumb_path = self._generate_thumbnail(ds, base_name)
         
         return {
             "metadata": metadata,
@@ -169,7 +159,7 @@ class DicomProcessor:
         
         return result
     
-    def _generate_fullhd_preview(self, ds: pydicom.Dataset, output_path: Path) -> Optional[Path]:
+    def _generate_fullhd_preview(self, ds: pydicom.Dataset, base_name: str) -> Optional[str]:
         """
         Generate FullHD quality PNG preview from DICOM.
         
@@ -177,6 +167,7 @@ class DicomProcessor:
         - Landscape images: 1920x1080
         
         Uses PNG format for better quality.
+        Returns path to temp file.
         """
         try:
             pixel_array = self._normalize_pixel_array(ds)
@@ -213,26 +204,29 @@ class DicomProcessor:
             # Resize with high quality
             image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
+            # Create temp file for preview
+            fd, temp_path = tempfile.mkstemp(suffix='.png', prefix=f'{base_name}_preview_')
+            os.close(fd)
+            
             # Keep grayscale for X-ray images
             if image.mode == 'L':
-                # Save as grayscale PNG
-                image.save(str(output_path), 'PNG', optimize=True)
+                image.save(temp_path, 'PNG', optimize=True)
             else:
-                # Convert to RGB if needed
                 if image.mode != 'RGB':
                     image = image.convert('RGB')
-                image.save(str(output_path), 'PNG', optimize=True)
+                image.save(temp_path, 'PNG', optimize=True)
             
-            return output_path
+            return temp_path
             
         except Exception as e:
             print(f"Error generating FullHD preview: {e}")
             return None
     
-    def _generate_thumbnail(self, ds: pydicom.Dataset, output_path: Path) -> Optional[Path]:
+    def _generate_thumbnail(self, ds: pydicom.Dataset, base_name: str) -> Optional[str]:
         """
         Generate small thumbnail (200px) for listing/grid view.
         Uses JPEG for smaller file size.
+        Returns path to temp file.
         """
         try:
             pixel_array = self._normalize_pixel_array(ds)
@@ -254,13 +248,17 @@ class DicomProcessor:
             
             image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
+            # Create temp file for thumbnail
+            fd, temp_path = tempfile.mkstemp(suffix='.jpg', prefix=f'{base_name}_thumb_')
+            os.close(fd)
+            
             # Convert to RGB for JPEG
             if image.mode != 'RGB':
                 image = image.convert('RGB')
             
-            image.save(str(output_path), 'JPEG', quality=85)
+            image.save(temp_path, 'JPEG', quality=85)
             
-            return output_path
+            return temp_path
             
         except Exception as e:
             print(f"Error generating thumbnail: {e}")

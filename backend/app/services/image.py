@@ -1,14 +1,14 @@
 """
 LAUDSIS - Image Processing Service
 Processes JPG/PNG images to generate FullHD previews and thumbnails
+Uses system temp directory for temporary files before upload to Google Drive
 """
 
 import os
+import tempfile
 from pathlib import Path
 from typing import Dict, Optional
 from PIL import Image
-
-from app.core.config import settings
 
 
 class ImageProcessor:
@@ -18,6 +18,8 @@ class ImageProcessor:
     Generates:
     - Thumbnail (200px) - for listing/grid view
     - Preview FullHD (1920x1080 or 1080x1920) - for quality viewing in system
+    
+    Uses system temp directory for temporary files.
     """
     
     # FullHD dimensions
@@ -27,16 +29,13 @@ class ImageProcessor:
     # Thumbnail size
     THUMBNAIL_SIZE = 200
     
-    def __init__(self):
-        self.base_path = Path(settings.STORAGE_LOCAL_PATH)
-    
     def process(self, file_path: str, laudo_id: int) -> Dict:
         """
         Process an image file:
         1. Generate preview PNG (FullHD quality)
         2. Generate thumbnail JPEG (200px)
         
-        Returns dict with generated file paths.
+        Returns dict with generated file paths (temp files).
         """
         img_path = Path(file_path)
         
@@ -55,30 +54,20 @@ class ImageProcessor:
         elif image.mode not in ['RGB', 'L']:
             image = image.convert('RGB')
         
-        # Generate images
-        output_dir = self.base_path / f"clinic_{laudo_id}" / "previews"
-        output_dir.mkdir(parents=True, exist_ok=True)
-        
         base_name = img_path.stem
         
-        # Generate FullHD quality preview (PNG)
-        preview_path = self._generate_fullhd_preview(
-            image, 
-            output_dir / f"{base_name}_preview.png"
-        )
+        # Generate FullHD quality preview (PNG) in temp dir
+        preview_path = self._generate_fullhd_preview(image, base_name)
         
-        # Generate thumbnail (JPEG, 200px)
-        thumb_path = self._generate_thumbnail(
-            image, 
-            output_dir / f"{base_name}_thumb.jpg"
-        )
+        # Generate thumbnail (JPEG, 200px) in temp dir
+        thumb_path = self._generate_thumbnail(image, base_name)
         
         return {
             "preview_path": str(preview_path) if preview_path else None,
             "thumbnail_path": str(thumb_path) if thumb_path else None,
         }
     
-    def _generate_fullhd_preview(self, image: Image.Image, output_path: Path) -> Optional[Path]:
+    def _generate_fullhd_preview(self, image: Image.Image, base_name: str) -> Optional[str]:
         """
         Generate FullHD quality PNG preview from image.
         
@@ -86,6 +75,7 @@ class ImageProcessor:
         - Landscape images: 1920x1080
         
         Uses PNG format for better quality.
+        Returns path to temp file.
         """
         try:
             # Make a copy to avoid modifying original
@@ -104,8 +94,7 @@ class ImageProcessor:
                 target_width = self.FULLHD_WIDTH   # 1920
                 target_height = self.FULLHD_HEIGHT  # 1080
             
-            # Only resize if image is larger than target
-            # or smaller - scale up to fit
+            # Calculate resize maintaining aspect ratio
             width_ratio = target_width / width
             height_ratio = target_height / height
             
@@ -118,23 +107,28 @@ class ImageProcessor:
             # Resize with high quality
             img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
+            # Create temp file for preview
+            fd, temp_path = tempfile.mkstemp(suffix='.png', prefix=f'{base_name}_preview_')
+            os.close(fd)
+            
             # Ensure RGB mode for PNG
             if img.mode == 'L':
                 img = img.convert('RGB')
             
             # Save as PNG for best quality
-            img.save(str(output_path), 'PNG', optimize=True)
+            img.save(temp_path, 'PNG', optimize=True)
             
-            return output_path
+            return temp_path
             
         except Exception as e:
             print(f"Error generating FullHD preview: {e}")
             return None
     
-    def _generate_thumbnail(self, image: Image.Image, output_path: Path) -> Optional[Path]:
+    def _generate_thumbnail(self, image: Image.Image, base_name: str) -> Optional[str]:
         """
         Generate small thumbnail (200px) for listing/grid view.
         Uses JPEG for smaller file size.
+        Returns path to temp file.
         """
         try:
             # Make a copy to avoid modifying original
@@ -151,14 +145,18 @@ class ImageProcessor:
             
             img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
+            # Create temp file for thumbnail
+            fd, temp_path = tempfile.mkstemp(suffix='.jpg', prefix=f'{base_name}_thumb_')
+            os.close(fd)
+            
             # Ensure RGB mode for JPEG
             if img.mode != 'RGB':
                 img = img.convert('RGB')
             
             # Save as JPEG
-            img.save(str(output_path), 'JPEG', quality=85)
+            img.save(temp_path, 'JPEG', quality=85)
             
-            return output_path
+            return temp_path
             
         except Exception as e:
             print(f"Error generating thumbnail: {e}")

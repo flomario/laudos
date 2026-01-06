@@ -213,7 +213,13 @@ export default function Laudos() {
 
             {/* Modal de Novo Laudo */}
             {showModal && (
-                <NewLaudoModal onClose={() => setShowModal(false)} />
+                <NewLaudoModal
+                    onClose={() => setShowModal(false)}
+                    onSaved={(laudoId) => {
+                        setShowModal(false)
+                        setEditingLaudoId(laudoId)
+                    }}
+                />
             )}
 
             {/* Modal de Edição de Laudo */}

@@ -27,6 +27,7 @@ const ANAMNESE_TEMPLATES = [
 
 interface NewLaudoModalProps {
     onClose: () => void
+    onSaved?: (laudoId: number) => void
 }
 
 interface Animal {
@@ -51,7 +52,7 @@ interface ExamType {
     is_active: boolean
 }
 
-export default function NewLaudoModal({ onClose }: NewLaudoModalProps) {
+export default function NewLaudoModal({ onClose, onSaved }: NewLaudoModalProps) {
     const queryClient = useQueryClient()
 
     // Estados do formulário
@@ -71,11 +72,6 @@ export default function NewLaudoModal({ onClose }: NewLaudoModalProps) {
     const [descricao, setDescricao] = useState('')
     const [resultado, setResultado] = useState('')
     const [isSubmitting, setIsSubmitting] = useState(false)
-
-    // Estados para modo edição
-    const [laudoId, setLaudoId] = useState<number | null>(null)
-    const [laudoProtocolo, setLaudoProtocolo] = useState<string | null>(null)
-    const isEditMode = laudoId !== null
 
     const animalInputRef = useRef<HTMLInputElement>(null)
     const requisitanteInputRef = useRef<HTMLInputElement>(null)
@@ -222,18 +218,6 @@ export default function NewLaudoModal({ onClose }: NewLaudoModalProps) {
         }
     })
 
-    // Mutation para atualizar laudo
-    const updateMutation = useMutation({
-        mutationFn: async ({ id, data }: { id: number; data: any }) => {
-            const response = await api.put(`/api/laudos/${id}`, data)
-            return response.data
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['laudos'] })
-            queryClient.invalidateQueries({ queryKey: ['laudos-kanban'] })
-        }
-    })
-
     const handleSubmit = async (action: 'edit' | 'close') => {
         if (!animalId || !requisitanteId || !tipoExame) {
             alert('Preencha os campos obrigatórios')
@@ -253,21 +237,17 @@ export default function NewLaudoModal({ onClose }: NewLaudoModalProps) {
                 status: 'pendente'
             }
 
-            let result
-            if (isEditMode && laudoId) {
-                // Modo edição - atualizar laudo existente
-                result = await updateMutation.mutateAsync({ id: laudoId, data })
-            } else {
-                // Modo criação - criar novo laudo
-                result = await createMutation.mutateAsync(data)
-            }
+            // Criar novo laudo
+            const result = await createMutation.mutateAsync(data)
 
             if (action === 'close') {
                 onClose()
             } else {
-                // Salvar e Continuar - mudar para modo edição
-                setLaudoId(result.id)
-                setLaudoProtocolo(result.protocolo)
+                // Salvar e Continuar - chamar callback para abrir EditLaudoModal
+                if (onSaved) {
+                    onSaved(result.id)
+                }
+                onClose()
             }
         } catch (error) {
             console.error('Erro ao salvar laudo:', error)
@@ -300,9 +280,7 @@ export default function NewLaudoModal({ onClose }: NewLaudoModalProps) {
                 >
                     {/* Header */}
                     <div className="modal-header">
-                        <h3 className="modal-title">
-                            {isEditMode ? `Editar Laudo - ${laudoProtocolo}` : 'Novo Laudo'}
-                        </h3>
+                        <h3 className="modal-title">Novo Laudo</h3>
                         <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
                             <XMarkIcon className="w-6 h-6" />
                         </button>
