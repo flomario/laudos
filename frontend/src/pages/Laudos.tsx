@@ -4,7 +4,8 @@ import api from '../services/api'
 import NewLaudoModal from '../components/NewLaudoModal'
 import EditLaudoModal from '../components/EditLaudoModal'
 import ExamTypesModal from '../components/ExamTypesModal'
-import { PlusIcon, PencilSquareIcon } from '@heroicons/react/24/outline'
+import TemplatesModal from '../components/TemplatesModal'
+import { PlusIcon, PencilSquareIcon, DocumentTextIcon } from '@heroicons/react/24/outline'
 
 interface Laudo {
     id: number
@@ -40,6 +41,7 @@ export default function Laudos() {
     const [view, setView] = useState<'kanban' | 'list'>('kanban')
     const [showModal, setShowModal] = useState(false)
     const [showExamTypesModal, setShowExamTypesModal] = useState(false)
+    const [showTemplatesModal, setShowTemplatesModal] = useState(false)
     const [editingLaudoId, setEditingLaudoId] = useState<number | null>(null)
 
     const queryClient = useQueryClient()
@@ -128,9 +130,15 @@ export default function Laudos() {
                         </button>
                     </div>
                     {isAdminOrSuper && (
-                        <button onClick={() => setShowExamTypesModal(true)} className="btn btn-secondary">
-                            Tipos de Exame
-                        </button>
+                        <>
+                            <button onClick={() => setShowExamTypesModal(true)} className="btn btn-secondary">
+                                Tipos de Exame
+                            </button>
+                            <button onClick={() => setShowTemplatesModal(true)} className="btn btn-secondary">
+                                <DocumentTextIcon className="w-5 h-5" />
+                                Templates
+                            </button>
+                        </>
                     )}
                     <button onClick={() => setShowModal(true)} className="btn btn-primary">
                         <PlusIcon className="w-5 h-5" />
@@ -233,6 +241,14 @@ export default function Laudos() {
             {/* Modal de Tipos de Exame */}
             {showExamTypesModal && (
                 <ExamTypesModal onClose={() => setShowExamTypesModal(false)} />
+            )}
+
+            {/* Modal de Templates */}
+            {showTemplatesModal && (
+                <TemplatesModal
+                    isOpen={showTemplatesModal}
+                    onClose={() => setShowTemplatesModal(false)}
+                />
             )}
         </div>
     )

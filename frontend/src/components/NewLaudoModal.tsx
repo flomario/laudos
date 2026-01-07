@@ -5,25 +5,7 @@ import api from '../services/api'
 import AnimalDetailModal from './AnimalDetailModal'
 import RichTextEditor from './RichTextEditor'
 
-// Templates de anamnese pré-definidos
-const ANAMNESE_TEMPLATES = [
-    {
-        name: 'Consulta Geral',
-        content: '<p><strong>Queixa Principal:</strong>&nbsp;</p><p><br></p><p><strong>Histórico:</strong>&nbsp;</p><p><br></p><p><strong>Observações:</strong>&nbsp;</p>'
-    },
-    {
-        name: 'Exame de Sangue',
-        content: '<p><strong>Motivo do exame:</strong>&nbsp;</p><p><br></p><p><strong>Jejum:</strong>&nbsp;Sim / Não</p><p><strong>Medicamentos em uso:</strong>&nbsp;</p>'
-    },
-    {
-        name: 'Ultrassonografia',
-        content: '<p><strong>Região a examinar:</strong>&nbsp;</p><p><br></p><p><strong>Suspeita clínica:</strong>&nbsp;</p><p><br></p><p><strong>Preparação:</strong>&nbsp;</p>'
-    },
-    {
-        name: 'Raio-X',
-        content: '<p><strong>Região a examinar:</strong>&nbsp;</p><p><br></p><p><strong>Posições solicitadas:</strong>&nbsp;</p><p><br></p><p><strong>Suspeita clínica:</strong>&nbsp;</p>'
-    }
-]
+
 
 interface NewLaudoModalProps {
     onClose: () => void
@@ -50,6 +32,8 @@ interface ExamType {
     id: number
     name: string
     is_active: boolean
+    template_content?: string | null
+    template_active?: boolean
 }
 
 export default function NewLaudoModal({ onClose, onSaved }: NewLaudoModalProps) {
@@ -273,7 +257,7 @@ export default function NewLaudoModal({ onClose, onSaved }: NewLaudoModalProps) 
 
     return (
         <>
-            <div className="modal-backdrop" onClick={onClose}>
+            <div className="modal-backdrop" onClick={(e) => e.stopPropagation()}>
                 <div
                     className="modal max-w-2xl"
                     onClick={e => e.stopPropagation()}
@@ -508,7 +492,10 @@ export default function NewLaudoModal({ onClose, onSaved }: NewLaudoModalProps) 
                                 onChange={setDescricao}
                                 placeholder="Descreva o motivo do exame, histórico clínico..."
                                 minHeight="100px"
-                                templates={ANAMNESE_TEMPLATES}
+                                templates={examTypes?.filter(et => et.template_active && et.template_content).map(et => ({
+                                    name: et.name,
+                                    content: et.template_content || ''
+                                })) || []}
                             />
                         </div>
 
@@ -520,6 +507,10 @@ export default function NewLaudoModal({ onClose, onSaved }: NewLaudoModalProps) 
                                 onChange={setResultado}
                                 placeholder="Descreva o resultado do exame..."
                                 minHeight="120px"
+                                templates={examTypes?.filter(et => et.template_active && et.template_content).map(et => ({
+                                    name: et.name,
+                                    content: et.template_content || ''
+                                })) || []}
                             />
                         </div>
 

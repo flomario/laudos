@@ -5,6 +5,7 @@ import api from '../services/api'
 import RichTextEditor from './RichTextEditor'
 import FileUploadZone from './FileUploadZone'
 import AttachmentPreviewPanel from './AttachmentPreviewPanel'
+import ConfirmDeleteModal from './ConfirmDeleteModal'
 
 interface EditLaudoModalProps {
     laudoId: number
@@ -30,6 +31,8 @@ interface ExamType {
     id: number
     name: string
     is_active: boolean
+    template_content?: string | null
+    template_active?: boolean
 }
 
 interface Attachment {
@@ -67,6 +70,7 @@ export default function EditLaudoModal({ laudoId, onClose }: EditLaudoModalProps
     const [prioridade, setPrioridade] = useState('media')
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [attachmentFiles, setAttachmentFiles] = useState<{ file: File; preview?: string; type: 'image' | 'pdf' | 'dicom' | 'other' }[]>([])
+    const [attachmentToDelete, setAttachmentToDelete] = useState<number | null>(null)
 
     // Buscar dados do laudo
     const { data: laudo, isLoading: isLoadingLaudo } = useQuery<Laudo>({
@@ -253,6 +257,10 @@ export default function EditLaudoModal({ laudoId, onClose }: EditLaudoModalProps
                                 onChange={setDescricao}
                                 placeholder="Descreva o motivo do exame, histórico clínico..."
                                 minHeight="100px"
+                                templates={examTypes?.filter(et => et.template_active && et.template_content).map(et => ({
+                                    name: et.name,
+                                    content: et.template_content || ''
+                                })) || []}
                             />
                         </div>
 
@@ -264,6 +272,10 @@ export default function EditLaudoModal({ laudoId, onClose }: EditLaudoModalProps
                                 onChange={setResultado}
                                 placeholder="Descreva o resultado do exame..."
                                 minHeight="120px"
+                                templates={examTypes?.filter(et => et.template_active && et.template_content).map(et => ({
+                                    name: et.name,
+                                    content: et.template_content || ''
+                                })) || []}
                             />
                         </div>
 
@@ -332,11 +344,7 @@ export default function EditLaudoModal({ laudoId, onClose }: EditLaudoModalProps
                                                     </a>
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            if (confirm('Deseja remover este anexo?')) {
-                                                                deleteAttachmentMutation.mutate(attachment.id)
-                                                            }
-                                                        }}
+                                                        onClick={() => setAttachmentToDelete(attachment.id)}
                                                         className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
                                                         title="Excluir"
                                                         disabled={deleteAttachmentMutation.isPending}
@@ -386,6 +394,19 @@ export default function EditLaudoModal({ laudoId, onClose }: EditLaudoModalProps
                     <AttachmentPreviewPanel attachments={savedAttachments} />
                 )}
             </div>
+
+            {/* Confirm Delete Modal */}
+            <ConfirmDeleteModal
+                isOpen={attachmentToDelete !== null}
+                onConfirm={() => {
+                    if (attachmentToDelete) {
+                        deleteAttachmentMutation.mutate(attachmentToDelete)
+                    }
+                    setAttachmentToDelete(null)
+                }}
+                onCancel={() => setAttachmentToDelete(null)}
+                isLoading={deleteAttachmentMutation.isPending}
+            />
         </div>
     )
 }

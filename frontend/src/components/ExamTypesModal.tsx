@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { XMarkIcon } from '@heroicons/react/24/outline'
+import { XMarkIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
 
@@ -32,6 +32,23 @@ export default function ExamTypesModal({ onClose }: ExamTypesModalProps) {
     const updateMutation = useMutation({
         mutationFn: async ({ id, is_active }: { id: number; is_active: boolean }) => {
             return api.put(`/api/exam-types/${id}`, { is_active })
+        }
+    })
+
+    // Mutation para deletar
+    const deleteMutation = useMutation({
+        mutationFn: async (id: number) => {
+            return api.delete(`/api/exam-types/${id}`)
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['exam-types'] })
+            queryClient.invalidateQueries({ queryKey: ['exam-types-all'] })
+            queryClient.invalidateQueries({ queryKey: ['exam-types-for-templates'] })
+            refetch()
+        },
+        onError: (error: any) => {
+            console.error('Erro ao excluir:', error)
+            alert('Erro ao excluir tipo de exame: ' + (error.response?.data?.detail || error.message))
         }
     })
 
@@ -97,6 +114,7 @@ export default function ExamTypesModal({ onClose }: ExamTypesModalProps) {
                                 <tr className="border-b">
                                     <th className="text-left py-2 text-sm font-medium text-gray-700">Nome</th>
                                     <th className="text-center py-2 text-sm font-medium text-gray-700 w-20">Ativo</th>
+                                    <th className="text-center py-2 text-sm font-medium text-gray-700 w-16"></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -112,6 +130,17 @@ export default function ExamTypesModal({ onClose }: ExamTypesModalProps) {
                                                 onChange={() => handleToggle(examType.id, examType.is_active)}
                                                 className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
                                             />
+                                        </td>
+                                        <td className="py-3 text-center">
+                                            <button
+                                                type="button"
+                                                onClick={() => deleteMutation.mutate(examType.id)}
+                                                className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                                                title="Excluir"
+                                                disabled={deleteMutation.isPending}
+                                            >
+                                                <TrashIcon className="w-4 h-4" />
+                                            </button>
                                         </td>
                                     </tr>
                                 ))}

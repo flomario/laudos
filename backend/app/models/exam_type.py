@@ -21,6 +21,10 @@ class ExamType(BaseModel):
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True, index=True)
     
+    # Template para laudos
+    template_content = Column(Text, nullable=True)  # HTML do template
+    template_active = Column(Boolean, default=False)  # Se template está ativo
+    
     # Clínica (se null, é global)
     clinic_id = Column(BigInteger, ForeignKey("clinics.id", ondelete="SET NULL"), nullable=True, index=True)
     

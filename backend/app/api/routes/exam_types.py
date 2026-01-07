@@ -26,6 +26,8 @@ class ExamTypeUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     is_active: Optional[bool] = None
+    template_content: Optional[str] = None
+    template_active: Optional[bool] = None
 
 
 class ExamTypeResponse(BaseModel):
@@ -33,9 +35,16 @@ class ExamTypeResponse(BaseModel):
     name: str
     description: Optional[str] = None
     is_active: bool
+    template_content: Optional[str] = None
+    template_active: Optional[bool] = False
     clinic_id: Optional[int] = None
     created_at: datetime
     updated_at: datetime
+    
+    # Validator to handle NULL from database
+    @property
+    def template_active_safe(self) -> bool:
+        return self.template_active if self.template_active is not None else False
     
     class Config:
         from_attributes = True
@@ -156,7 +165,7 @@ async def delete_exam_type(
     current_user: User = Depends(get_current_super_or_admin),
     db: Session = Depends(get_db)
 ):
-    """Desativa um tipo de exame."""
+    """Exclui um tipo de exame permanentemente."""
     exam_type = db.query(ExamType).filter(ExamType.id == exam_type_id).first()
     
     if not exam_type:
@@ -173,7 +182,7 @@ async def delete_exam_type(
                 detail="Acesso negado"
             )
     
-    exam_type.is_active = False
+    db.delete(exam_type)
     db.commit()
     
-    return {"message": "Tipo de exame desativado com sucesso"}
+    return {"message": "Tipo de exame excluído com sucesso"}

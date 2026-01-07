@@ -108,6 +108,35 @@ export default function RichTextEditor({
                     1.
                 </button>
 
+                <div className="w-px h-5 bg-gray-300 mx-1"></div>
+
+                {/* Cores */}
+                <div className="flex items-center gap-1">
+                    <label className="relative cursor-pointer" title="Cor da fonte">
+                        <span className="p-1.5 rounded hover:bg-gray-200 text-gray-700 text-sm font-bold flex items-center">
+                            A
+                            <span className="absolute bottom-0.5 left-1 right-1 h-0.5 bg-red-500 rounded"></span>
+                        </span>
+                        <input
+                            type="color"
+                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                            onChange={(e) => execCommand('foreColor', e.target.value)}
+                            defaultValue="#000000"
+                        />
+                    </label>
+                    <label className="relative cursor-pointer" title="Cor de fundo">
+                        <span className="p-1.5 rounded hover:bg-gray-200 text-gray-700 text-sm flex items-center">
+                            <span className="w-4 h-4 bg-yellow-200 border border-gray-300 rounded text-xs flex items-center justify-center font-bold">A</span>
+                        </span>
+                        <input
+                            type="color"
+                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                            onChange={(e) => execCommand('hiliteColor', e.target.value)}
+                            defaultValue="#ffff00"
+                        />
+                    </label>
+                </div>
+
                 {templates.length > 0 && (
                     <>
                         <div className="w-px h-5 bg-gray-300 mx-1"></div>
