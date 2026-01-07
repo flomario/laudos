@@ -4,6 +4,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query'
 import api from '../services/api'
 import RichTextEditor from './RichTextEditor'
 import FileUploadZone from './FileUploadZone'
+import AttachmentPreviewPanel from './AttachmentPreviewPanel'
 
 interface EditLaudoModalProps {
     laudoId: number
@@ -41,8 +42,12 @@ interface Attachment {
     size: number
     path: string
     thumbnail_path: string | null
+    preview_path?: string | null
     storage_disk: string
     external_id: string | null
+    file_url?: string
+    thumbnail_url?: string
+    preview_url?: string
     created_at: string
 }
 
@@ -181,192 +186,205 @@ export default function EditLaudoModal({ laudoId, onClose }: EditLaudoModalProps
         )
     }
 
+    // Check if we have saved image attachments for preview panel
+    const savedAttachments = attachmentsData?.items || []
+    const hasImageAttachments = savedAttachments.length > 0 &&
+        savedAttachments.some((att: Attachment) => att.mime_type?.startsWith('image/') || att.mime_type === 'application/dicom' || att.type === 'dicom' || att.type === 'image')
+
     return (
         <div className="modal-backdrop">
-            <div className="modal max-w-2xl" onClick={e => e.stopPropagation()}>
-                {/* Header */}
-                <div className="modal-header">
-                    <h3 className="modal-title">
-                        Editar Laudo - {laudo?.protocolo}
-                    </h3>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-                        <XMarkIcon className="w-6 h-6" />
-                    </button>
-                </div>
-
-                {/* Content */}
-                <div className="modal-body space-y-6 max-h-[70vh] overflow-y-auto">
-                    {/* Info do Paciente (read-only) */}
-                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                        <div className="grid grid-cols-2 gap-4">
-                            <div>
-                                <span className="text-xs text-gray-500">Paciente</span>
-                                <p className="font-medium text-gray-900">{laudo?.paciente_nome || 'Não informado'}</p>
-                            </div>
-                            <div>
-                                <span className="text-xs text-gray-500">Tutor</span>
-                                <p className="font-medium text-gray-900">{laudo?.tutor_nome || 'Não informado'}</p>
-                            </div>
-                        </div>
+            <div className={`dual-modal-container ${hasImageAttachments ? 'with-preview' : ''}`}>
+                {/* Main Modal */}
+                <div className="modal max-w-2xl flex-shrink-0" onClick={e => e.stopPropagation()}>
+                    {/* Header */}
+                    <div className="modal-header">
+                        <h3 className="modal-title">
+                            Editar Laudo - {laudo?.protocolo}
+                        </h3>
+                        <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+                            <XMarkIcon className="w-6 h-6" />
+                        </button>
                     </div>
 
-                    {/* Tipo de Exame e Prioridade */}
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="form-group">
-                            <label className="form-label">Tipo de Exame</label>
-                            <div className="form-input bg-gray-50 text-gray-700">
-                                {examTypes?.find(et => et.id === laudo?.exam_type_id)?.name || 'Não informado'}
-                            </div>
-                            <p className="text-xs text-gray-400 mt-1">Não pode ser alterado</p>
-                        </div>
-                        <div className="form-group">
-                            <label className="form-label">Prioridade</label>
-                            <select
-                                className="form-select"
-                                value={prioridade}
-                                onChange={(e) => setPrioridade(e.target.value)}
-                            >
-                                <option value="baixa">Baixa</option>
-                                <option value="media">Média</option>
-                                <option value="alta">Alta</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    {/* Descrição / Anamnese */}
-                    <div className="form-group">
-                        <label className="form-label">Descrição / Anamnese</label>
-                        <RichTextEditor
-                            value={descricao}
-                            onChange={setDescricao}
-                            placeholder="Descreva o motivo do exame, histórico clínico..."
-                            minHeight="100px"
-                        />
-                    </div>
-
-                    {/* Resultado do Exame */}
-                    <div className="form-group">
-                        <label className="form-label">Resultado do Exame</label>
-                        <RichTextEditor
-                            value={resultado}
-                            onChange={setResultado}
-                            placeholder="Descreva o resultado do exame..."
-                            minHeight="120px"
-                        />
-                    </div>
-
-                    {/* Área de Anexos */}
-                    <div className="form-group">
-                        <label className="form-label">Anexos</label>
-                        <FileUploadZone
-                            files={attachmentFiles}
-                            onFilesChange={setAttachmentFiles}
-                            maxFiles={10}
-                            disabled={isSubmitting}
-                        />
-                        <p className="text-xs text-gray-500 mt-2">
-                            Os arquivos serão enviados ao salvar o laudo.
-                        </p>
-
-                        {/* Lista de Anexos Salvos */}
-                        {attachmentsData && attachmentsData.items.length > 0 && (
-                            <div className="mt-4">
-                                <p className="text-sm font-medium text-gray-700 mb-2">
-                                    Anexos Salvos ({attachmentsData.total})
-                                </p>
-                                <div className="space-y-2">
-                                    {attachmentsData.items.map(attachment => (
-                                        <div
-                                            key={attachment.id}
-                                            className="flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-lg"
-                                        >
-                                            {/* Ícone */}
-                                            <div className="flex-shrink-0">
-                                                {attachment.type === 'image' ? (
-                                                    <PhotoIcon className="w-8 h-8 text-green-500" />
-                                                ) : attachment.type === 'dicom' ? (
-                                                    <DocumentIcon className="w-8 h-8 text-blue-500" />
-                                                ) : (
-                                                    <DocumentIcon className="w-8 h-8 text-red-500" />
-                                                )}
-                                            </div>
-
-                                            {/* Info */}
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-sm font-medium text-gray-900 truncate">
-                                                    {attachment.original_name}
-                                                </p>
-                                                <p className="text-xs text-gray-500">
-                                                    {formatFileSize(attachment.size)}
-                                                    {attachment.type === 'dicom' && (
-                                                        <span className="ml-2 text-blue-600 font-medium">DICOM</span>
-                                                    )}
-                                                    {attachment.storage_disk === 'google' && (
-                                                        <span className="ml-2 text-green-600">Drive</span>
-                                                    )}
-                                                </p>
-                                            </div>
-
-                                            {/* Actions */}
-                                            <div className="flex gap-1">
-                                                <a
-                                                    href={`/api/attachments/${attachment.id}/download`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                                                    title="Download"
-                                                >
-                                                    <ArrowDownTrayIcon className="w-5 h-5" />
-                                                </a>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        if (confirm('Deseja remover este anexo?')) {
-                                                            deleteAttachmentMutation.mutate(attachment.id)
-                                                        }
-                                                    }}
-                                                    className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                                                    title="Excluir"
-                                                    disabled={deleteAttachmentMutation.isPending}
-                                                >
-                                                    <TrashIcon className="w-5 h-5" />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
+                    {/* Content */}
+                    <div className="modal-body space-y-6 max-h-[70vh] overflow-y-auto">
+                        {/* Info do Paciente (read-only) */}
+                        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <span className="text-xs text-gray-500">Paciente</span>
+                                    <p className="font-medium text-gray-900">{laudo?.paciente_nome || 'Não informado'}</p>
+                                </div>
+                                <div>
+                                    <span className="text-xs text-gray-500">Tutor</span>
+                                    <p className="font-medium text-gray-900">{laudo?.tutor_nome || 'Não informado'}</p>
                                 </div>
                             </div>
-                        )}
+                        </div>
+
+                        {/* Tipo de Exame e Prioridade */}
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="form-group">
+                                <label className="form-label">Tipo de Exame</label>
+                                <div className="form-input bg-gray-50 text-gray-700">
+                                    {examTypes?.find(et => et.id === laudo?.exam_type_id)?.name || 'Não informado'}
+                                </div>
+                                <p className="text-xs text-gray-400 mt-1">Não pode ser alterado</p>
+                            </div>
+                            <div className="form-group">
+                                <label className="form-label">Prioridade</label>
+                                <select
+                                    className="form-select"
+                                    value={prioridade}
+                                    onChange={(e) => setPrioridade(e.target.value)}
+                                >
+                                    <option value="baixa">Baixa</option>
+                                    <option value="media">Média</option>
+                                    <option value="alta">Alta</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        {/* Descrição / Anamnese */}
+                        <div className="form-group">
+                            <label className="form-label">Descrição / Anamnese</label>
+                            <RichTextEditor
+                                value={descricao}
+                                onChange={setDescricao}
+                                placeholder="Descreva o motivo do exame, histórico clínico..."
+                                minHeight="100px"
+                            />
+                        </div>
+
+                        {/* Resultado do Exame */}
+                        <div className="form-group">
+                            <label className="form-label">Resultado do Exame</label>
+                            <RichTextEditor
+                                value={resultado}
+                                onChange={setResultado}
+                                placeholder="Descreva o resultado do exame..."
+                                minHeight="120px"
+                            />
+                        </div>
+
+                        {/* Área de Anexos */}
+                        <div className="form-group">
+                            <label className="form-label">Anexos</label>
+                            <FileUploadZone
+                                files={attachmentFiles}
+                                onFilesChange={setAttachmentFiles}
+                                maxFiles={10}
+                                disabled={isSubmitting}
+                            />
+                            <p className="text-xs text-gray-500 mt-2">
+                                Os arquivos serão enviados ao salvar o laudo.
+                            </p>
+
+                            {/* Lista de Anexos Salvos */}
+                            {attachmentsData && attachmentsData.items.length > 0 && (
+                                <div className="mt-4">
+                                    <p className="text-sm font-medium text-gray-700 mb-2">
+                                        Anexos Salvos ({attachmentsData.total})
+                                    </p>
+                                    <div className="space-y-2">
+                                        {attachmentsData.items.map(attachment => (
+                                            <div
+                                                key={attachment.id}
+                                                className="flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-lg"
+                                            >
+                                                {/* Ícone */}
+                                                <div className="flex-shrink-0">
+                                                    {attachment.type === 'image' ? (
+                                                        <PhotoIcon className="w-8 h-8 text-green-500" />
+                                                    ) : attachment.type === 'dicom' ? (
+                                                        <DocumentIcon className="w-8 h-8 text-blue-500" />
+                                                    ) : (
+                                                        <DocumentIcon className="w-8 h-8 text-red-500" />
+                                                    )}
+                                                </div>
+
+                                                {/* Info */}
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-sm font-medium text-gray-900 truncate">
+                                                        {attachment.original_name}
+                                                    </p>
+                                                    <p className="text-xs text-gray-500">
+                                                        {formatFileSize(attachment.size)}
+                                                        {attachment.type === 'dicom' && (
+                                                            <span className="ml-2 text-blue-600 font-medium">DICOM</span>
+                                                        )}
+                                                        {attachment.storage_disk === 'google' && (
+                                                            <span className="ml-2 text-green-600">Drive</span>
+                                                        )}
+                                                    </p>
+                                                </div>
+
+                                                {/* Actions */}
+                                                <div className="flex gap-1">
+                                                    <a
+                                                        href={`/api/attachments/${attachment.id}/download`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                                                        title="Download"
+                                                    >
+                                                        <ArrowDownTrayIcon className="w-5 h-5" />
+                                                    </a>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            if (confirm('Deseja remover este anexo?')) {
+                                                                deleteAttachmentMutation.mutate(attachment.id)
+                                                            }
+                                                        }}
+                                                        className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                                                        title="Excluir"
+                                                        disabled={deleteAttachmentMutation.isPending}
+                                                    >
+                                                        <TrashIcon className="w-5 h-5" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Footer */}
+                    <div className="modal-footer">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="btn btn-secondary"
+                            disabled={isSubmitting}
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleSubmit('save')}
+                            className="btn btn-secondary"
+                            disabled={isSubmitting}
+                        >
+                            {isSubmitting ? 'Salvando...' : 'Salvar e Continuar'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleSubmit('close')}
+                            className="btn btn-primary"
+                            disabled={isSubmitting}
+                        >
+                            {isSubmitting ? 'Salvando...' : 'Salvar'}
+                        </button>
                     </div>
                 </div>
 
-                {/* Footer */}
-                <div className="modal-footer">
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="btn btn-secondary"
-                        disabled={isSubmitting}
-                    >
-                        Cancelar
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => handleSubmit('save')}
-                        className="btn btn-secondary"
-                        disabled={isSubmitting}
-                    >
-                        {isSubmitting ? 'Salvando...' : 'Salvar e Continuar'}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => handleSubmit('close')}
-                        className="btn btn-primary"
-                        disabled={isSubmitting}
-                    >
-                        {isSubmitting ? 'Salvando...' : 'Salvar'}
-                    </button>
-                </div>
+                {/* Preview Panel - only show when there are saved image attachments */}
+                {hasImageAttachments && (
+                    <AttachmentPreviewPanel attachments={savedAttachments} />
+                )}
             </div>
         </div>
     )

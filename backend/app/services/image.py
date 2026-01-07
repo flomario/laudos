@@ -13,27 +13,37 @@ from PIL import Image
 
 class ImageProcessor:
     """
-    Process image files (JPG, PNG): generate FullHD previews and thumbnails.
+    Process image files (JPG, PNG): generate optimized previews and thumbnails.
     
     Generates:
-    - Thumbnail (200px) - for listing/grid view
-    - Preview FullHD (1920x1080 or 1080x1920) - for quality viewing in system
+    - Thumbnail (200px) - WebP format for listing/grid view
+    - Preview HD (1280x720) - WebP format for quality viewing
+    
+    Optimizations:
+    - WebP format (30% smaller than JPEG)
+    - Stripped EXIF metadata (privacy + smaller files)
+    - Reduced resolution (faster loading)
     
     Uses system temp directory for temporary files.
     """
     
-    # FullHD dimensions
-    FULLHD_WIDTH = 1920
-    FULLHD_HEIGHT = 1080
+    # HD dimensions (reduced from FullHD for faster loading)
+    PREVIEW_WIDTH = 1280
+    PREVIEW_HEIGHT = 720
     
     # Thumbnail size
     THUMBNAIL_SIZE = 200
     
+    # Quality settings
+    PREVIEW_QUALITY = 80  # Good quality, reasonable size
+    THUMBNAIL_QUALITY = 75  # Lower quality for thumbnails
+    
     def process(self, file_path: str, laudo_id: int) -> Dict:
         """
         Process an image file:
-        1. Generate preview PNG (FullHD quality)
-        2. Generate thumbnail JPEG (200px)
+        1. Generate preview WebP (HD quality)
+        2. Generate thumbnail WebP (200px)
+        3. Strip all EXIF metadata
         
         Returns dict with generated file paths (temp files).
         """
@@ -56,10 +66,10 @@ class ImageProcessor:
         
         base_name = img_path.stem
         
-        # Generate FullHD quality preview (PNG) in temp dir
-        preview_path = self._generate_fullhd_preview(image, base_name)
+        # Generate HD quality preview (WebP) in temp dir
+        preview_path = self._generate_preview(image, base_name)
         
-        # Generate thumbnail (JPEG, 200px) in temp dir
+        # Generate thumbnail (WebP, 200px) in temp dir
         thumb_path = self._generate_thumbnail(image, base_name)
         
         return {
@@ -67,14 +77,15 @@ class ImageProcessor:
             "thumbnail_path": str(thumb_path) if thumb_path else None,
         }
     
-    def _generate_fullhd_preview(self, image: Image.Image, base_name: str) -> Optional[str]:
+    def _generate_preview(self, image: Image.Image, base_name: str) -> Optional[str]:
         """
-        Generate FullHD quality PNG preview from image.
+        Generate HD quality WebP preview from image.
         
-        - Portrait images: 1080x1920
-        - Landscape images: 1920x1080
+        - Portrait images: 720x1280
+        - Landscape images: 1280x720
         
-        Uses PNG format for better quality.
+        Uses WebP format for optimal quality/size ratio.
+        Strips all EXIF metadata.
         Returns path to temp file.
         """
         try:
@@ -86,13 +97,13 @@ class ImageProcessor:
             is_portrait = height > width
             
             if is_portrait:
-                # Portrait: target 1080x1920
-                target_width = self.FULLHD_HEIGHT  # 1080
-                target_height = self.FULLHD_WIDTH   # 1920
+                # Portrait: target 720x1280
+                target_width = self.PREVIEW_HEIGHT  # 720
+                target_height = self.PREVIEW_WIDTH   # 1280
             else:
-                # Landscape: target 1920x1080
-                target_width = self.FULLHD_WIDTH   # 1920
-                target_height = self.FULLHD_HEIGHT  # 1080
+                # Landscape: target 1280x720
+                target_width = self.PREVIEW_WIDTH   # 1280
+                target_height = self.PREVIEW_HEIGHT  # 720
             
             # Calculate resize maintaining aspect ratio
             width_ratio = target_width / width
@@ -108,26 +119,34 @@ class ImageProcessor:
             img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
             # Create temp file for preview
-            fd, temp_path = tempfile.mkstemp(suffix='.png', prefix=f'{base_name}_preview_')
+            fd, temp_path = tempfile.mkstemp(suffix='.webp', prefix=f'{base_name}_preview_')
             os.close(fd)
             
-            # Ensure RGB mode for PNG
+            # Ensure RGB mode for WebP
             if img.mode == 'L':
                 img = img.convert('RGB')
+            elif img.mode == 'RGBA':
+                # Convert RGBA to RGB with white background
+                background = Image.new('RGB', img.size, (255, 255, 255))
+                background.paste(img, mask=img.split()[3])
+                img = background
+            elif img.mode != 'RGB':
+                img = img.convert('RGB')
             
-            # Save as PNG for best quality
-            img.save(temp_path, 'PNG', optimize=True)
+            # Save as WebP without EXIF data (clean save strips metadata)
+            img.save(temp_path, 'WEBP', quality=self.PREVIEW_QUALITY, method=6)
             
             return temp_path
             
         except Exception as e:
-            print(f"Error generating FullHD preview: {e}")
+            print(f"Error generating preview: {e}")
             return None
     
     def _generate_thumbnail(self, image: Image.Image, base_name: str) -> Optional[str]:
         """
         Generate small thumbnail (200px) for listing/grid view.
-        Uses JPEG for smaller file size.
+        Uses WebP for optimal file size.
+        Strips all metadata.
         Returns path to temp file.
         """
         try:
@@ -146,15 +165,19 @@ class ImageProcessor:
             img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
             # Create temp file for thumbnail
-            fd, temp_path = tempfile.mkstemp(suffix='.jpg', prefix=f'{base_name}_thumb_')
+            fd, temp_path = tempfile.mkstemp(suffix='.webp', prefix=f'{base_name}_thumb_')
             os.close(fd)
             
-            # Ensure RGB mode for JPEG
-            if img.mode != 'RGB':
+            # Ensure RGB mode for WebP
+            if img.mode == 'RGBA':
+                background = Image.new('RGB', img.size, (255, 255, 255))
+                background.paste(img, mask=img.split()[3])
+                img = background
+            elif img.mode != 'RGB':
                 img = img.convert('RGB')
             
-            # Save as JPEG
-            img.save(temp_path, 'JPEG', quality=85)
+            # Save as WebP (strips metadata by default)
+            img.save(temp_path, 'WEBP', quality=self.THUMBNAIL_QUALITY, method=6)
             
             return temp_path
             

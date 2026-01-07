@@ -26,6 +26,14 @@ from datetime import datetime
 router = APIRouter(prefix="/attachments", tags=["Anexos"])
 
 
+# Helper to build image URL from file ID (uses proxy to bypass CORS)
+def build_drive_url(external_id: str | None) -> str | None:
+    if not external_id:
+        return None
+    # Use proxy endpoint to bypass CORS restrictions
+    return f"/api/attachments/image/{external_id}"
+
+
 class AttachmentResponse(BaseModel):
     """Schema de resposta de anexo."""
     id: int
@@ -37,10 +45,15 @@ class AttachmentResponse(BaseModel):
     size: int
     path: str
     thumbnail_path: str | None = None
+    preview_path: str | None = None
     storage_disk: str
     external_id: str | None = None
     uploaded_by: int | None = None
     created_at: datetime
+    # URLs geradas
+    file_url: str | None = None
+    thumbnail_url: str | None = None
+    preview_url: str | None = None
     
     class Config:
         from_attributes = True
@@ -235,13 +248,13 @@ async def upload_to_google_drive(
             processor = DicomProcessor()
             dicom_result = processor.process(temp_path, laudo.id)
             
-            # Upload FullHD preview (PNG)
+            # Upload HD preview (WebP)
             if dicom_result.get("preview_path") and preview_folder_id:
                 preview_result = google_drive_service.upload_file(
                     file_path=dicom_result["preview_path"],
                     folder_id=preview_folder_id,
-                    filename=f"{os.path.splitext(unique_filename)[0]}_preview.png",
-                    mime_type="image/png"
+                    filename=f"{os.path.splitext(unique_filename)[0]}_preview.webp",
+                    mime_type="image/webp"
                 )
                 if preview_result:
                     preview_path = f"drive://{preview_result.get('id')}"
@@ -250,13 +263,13 @@ async def upload_to_google_drive(
                 if os.path.exists(dicom_result["preview_path"]):
                     os.unlink(dicom_result["preview_path"])
             
-            # Upload thumbnail (JPEG, 200px)
+            # Upload thumbnail (WebP, 200px)
             if dicom_result.get("thumbnail_path") and thumbnail_folder_id:
                 thumb_result = google_drive_service.upload_file(
                     file_path=dicom_result["thumbnail_path"],
                     folder_id=thumbnail_folder_id,
-                    filename=f"{os.path.splitext(unique_filename)[0]}_thumb.jpg",
-                    mime_type="image/jpeg"
+                    filename=f"{os.path.splitext(unique_filename)[0]}_thumb.webp",
+                    mime_type="image/webp"
                 )
                 if thumb_result:
                     thumbnail_path = f"drive://{thumb_result.get('id')}"
@@ -275,13 +288,13 @@ async def upload_to_google_drive(
             processor = ImageProcessor()
             image_result = processor.process(temp_path, laudo.id)
             
-            # Upload FullHD preview (PNG)
+            # Upload HD preview (WebP)
             if image_result.get("preview_path") and preview_folder_id:
                 preview_result = google_drive_service.upload_file(
                     file_path=image_result["preview_path"],
                     folder_id=preview_folder_id,
-                    filename=f"{os.path.splitext(unique_filename)[0]}_preview.png",
-                    mime_type="image/png"
+                    filename=f"{os.path.splitext(unique_filename)[0]}_preview.webp",
+                    mime_type="image/webp"
                 )
                 if preview_result:
                     preview_path = f"drive://{preview_result.get('id')}"
@@ -290,13 +303,13 @@ async def upload_to_google_drive(
                 if os.path.exists(image_result["preview_path"]):
                     os.unlink(image_result["preview_path"])
             
-            # Upload thumbnail (JPEG, 200px)
+            # Upload thumbnail (WebP, 200px)
             if image_result.get("thumbnail_path") and thumbnail_folder_id:
                 thumb_result = google_drive_service.upload_file(
                     file_path=image_result["thumbnail_path"],
                     folder_id=thumbnail_folder_id,
-                    filename=f"{os.path.splitext(unique_filename)[0]}_thumb.jpg",
-                    mime_type="image/jpeg"
+                    filename=f"{os.path.splitext(unique_filename)[0]}_thumb.webp",
+                    mime_type="image/webp"
                 )
                 if thumb_result:
                     thumbnail_path = f"drive://{thumb_result.get('id')}"
@@ -318,6 +331,7 @@ async def upload_to_google_drive(
         size=len(content),
         path=f"drive://{upload_result['id']}",
         thumbnail_path=thumbnail_path,
+        preview_path=preview_path,
         type=attachment_type,
         storage_disk="google",
         external_id=upload_result["id"],
@@ -395,9 +409,52 @@ async def list_attachments(
         LaudoAttachment.laudo_id == laudo_id
     ).order_by(LaudoAttachment.created_at.desc()).all()
     
+    
+    
+    # Build response with URLs
+    items = []
+    for att in attachments:
+        data = {
+            "id": att.id,
+            "laudo_id": att.laudo_id,
+            "filename": att.filename,
+            "original_name": att.original_name,
+            "type": att.type.value if hasattr(att.type, 'value') else str(att.type),
+            "mime_type": att.mime_type,
+            "size": att.size,
+            "path": att.path,
+            "thumbnail_path": att.thumbnail_path,
+            "preview_path": getattr(att, 'preview_path', None),
+            "storage_disk": att.storage_disk,
+            "external_id": att.external_id,
+            "uploaded_by": att.uploaded_by,
+            "created_at": att.created_at,
+            # Build URLs from external_id and paths
+            "file_url": build_drive_url(att.external_id) if att.storage_disk == "google" else None,
+            "thumbnail_url": None,
+            "preview_url": None,
+        }
+        
+        # Extract thumbnail URL from thumbnail_path if it's a drive:// path
+        if att.thumbnail_path and att.thumbnail_path.startswith("drive://"):
+            thumb_id = att.thumbnail_path.replace("drive://", "")
+            data["thumbnail_url"] = build_drive_url(thumb_id)
+        
+        # Extract preview URL from preview_path if available
+        preview_path = getattr(att, 'preview_path', None)
+        if preview_path and preview_path.startswith("drive://"):
+            preview_id = preview_path.replace("drive://", "")
+            data["preview_url"] = build_drive_url(preview_id)
+        
+        # Fallback: use file_url as preview if no separate preview
+        if not data["preview_url"] and data["file_url"]:
+            data["preview_url"] = data["file_url"]
+        
+        items.append(AttachmentResponse(**data))
+    
     return AttachmentListResponse(
-        items=[AttachmentResponse.model_validate(a) for a in attachments],
-        total=len(attachments)
+        items=items,
+        total=len(items)
     )
 
 
@@ -477,9 +534,30 @@ async def delete_attachment(
                 detail="Acesso negado"
             )
     
-    # Remover arquivo
-    if attachment.storage_disk == "google" and attachment.external_id:
-        google_drive_service.delete_file(attachment.external_id)
+    # Remover arquivos do Google Drive (principal, thumbnail e preview)
+    if attachment.storage_disk == "google":
+        # Delete main file
+        if attachment.external_id:
+            try:
+                google_drive_service.delete_file(attachment.external_id)
+            except Exception as e:
+                print(f"Erro ao deletar arquivo principal: {e}")
+        
+        # Delete thumbnail (extract ID from drive://xxx format)
+        if attachment.thumbnail_path and attachment.thumbnail_path.startswith("drive://"):
+            thumb_id = attachment.thumbnail_path.replace("drive://", "")
+            try:
+                google_drive_service.delete_file(thumb_id)
+            except Exception as e:
+                print(f"Erro ao deletar thumbnail: {e}")
+        
+        # Delete preview (extract ID from drive://xxx format)
+        if attachment.preview_path and attachment.preview_path.startswith("drive://"):
+            preview_id = attachment.preview_path.replace("drive://", "")
+            try:
+                google_drive_service.delete_file(preview_id)
+            except Exception as e:
+                print(f"Erro ao deletar preview: {e}")
     else:
         await delete_file(attachment.path)
     
@@ -488,3 +566,49 @@ async def delete_attachment(
     db.commit()
     
     return {"message": "Anexo removido com sucesso"}
+
+
+@router.get("/image/{file_id}")
+async def proxy_drive_image(file_id: str):
+    """
+    Proxy para imagens do Google Drive.
+    Resolve problemas de CORS ao carregar imagens em tags <img>.
+    Nota: Sem autenticação pois tags <img> não enviam headers.
+    """
+    import httpx
+    
+    try:
+        # URL do Google Drive para visualização
+        drive_url = f"https://drive.google.com/uc?export=view&id={file_id}"
+        
+        async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
+            response = await client.get(drive_url)
+            
+            if response.status_code != 200:
+                raise HTTPException(
+                    status_code=response.status_code,
+                    detail="Erro ao buscar imagem do Google Drive"
+                )
+            
+            # Determinar content-type
+            content_type = response.headers.get("content-type", "image/jpeg")
+            
+            from fastapi.responses import Response
+            return Response(
+                content=response.content,
+                media_type=content_type,
+                headers={
+                    "Cache-Control": "public, max-age=86400",  # Cache 24h
+                    "Access-Control-Allow-Origin": "*"
+                }
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Timeout ao buscar imagem do Google Drive"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erro ao buscar imagem: {str(e)}"
+        )

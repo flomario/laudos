@@ -15,11 +15,16 @@ import numpy as np
 
 class DicomProcessor:
     """
-    Process DICOM files: extract metadata, generate previews.
+    Process DICOM files: extract metadata, generate optimized previews.
     
     Generates:
-    - Thumbnail (200px) - for listing/grid view
-    - Preview FullHD (1920x1080 or 1080x1920) - for quality viewing in system
+    - Thumbnail (200px) - WebP format for listing/grid view
+    - Preview HD (1280x720) - WebP format for viewing (NO patient data)
+    
+    Optimizations:
+    - WebP format (30% smaller than PNG/JPEG)
+    - Reduced resolution (faster loading)
+    - No DICOM metadata in generated images (privacy)
     
     Respects PhotometricInterpretation for correct color rendering:
     - MONOCHROME1: White = minimum (inverted)
@@ -28,19 +33,23 @@ class DicomProcessor:
     Uses system temp directory for temporary files before upload to Google Drive.
     """
     
-    # FullHD dimensions
-    FULLHD_WIDTH = 1920
-    FULLHD_HEIGHT = 1080
+    # HD dimensions (reduced from FullHD for faster loading)
+    PREVIEW_WIDTH = 1280
+    PREVIEW_HEIGHT = 720
     
     # Thumbnail size
     THUMBNAIL_SIZE = 200
+    
+    # Quality settings
+    PREVIEW_QUALITY = 80
+    THUMBNAIL_QUALITY = 75
     
     def process(self, file_path: str, laudo_id: int) -> Dict:
         """
         Process a DICOM file:
         1. Extract metadata
-        2. Generate preview PNG (FullHD quality)
-        3. Generate thumbnail JPEG (200px)
+        2. Generate preview WebP (HD quality, NO patient data)
+        3. Generate thumbnail WebP (200px)
         
         Returns dict with metadata and generated file paths.
         Files are created in system temp directory.
@@ -63,10 +72,10 @@ class DicomProcessor:
         if hasattr(ds, 'pixel_array'):
             base_name = dcm_path.stem
             
-            # Generate FullHD quality preview (PNG) in temp dir
-            preview_path = self._generate_fullhd_preview(ds, base_name)
+            # Generate HD quality preview (WebP) in temp dir
+            preview_path = self._generate_preview(ds, base_name)
             
-            # Generate thumbnail (JPEG, 200px) in temp dir
+            # Generate thumbnail (WebP, 200px) in temp dir
             thumb_path = self._generate_thumbnail(ds, base_name)
         
         return {
@@ -159,14 +168,15 @@ class DicomProcessor:
         
         return result
     
-    def _generate_fullhd_preview(self, ds: pydicom.Dataset, base_name: str) -> Optional[str]:
+    def _generate_preview(self, ds: pydicom.Dataset, base_name: str) -> Optional[str]:
         """
-        Generate FullHD quality PNG preview from DICOM.
+        Generate HD quality WebP preview from DICOM.
         
-        - Portrait images: 1080x1920
-        - Landscape images: 1920x1080
+        - Portrait images: 720x1280
+        - Landscape images: 1280x720
         
-        Uses PNG format for better quality.
+        Uses WebP format for optimal quality/size ratio.
+        NO DICOM metadata in output (pure pixel data only).
         Returns path to temp file.
         """
         try:
@@ -183,13 +193,13 @@ class DicomProcessor:
             is_portrait = height > width
             
             if is_portrait:
-                # Portrait: target 1080x1920
-                target_width = self.FULLHD_HEIGHT  # 1080
-                target_height = self.FULLHD_WIDTH   # 1920
+                # Portrait: target 720x1280
+                target_width = self.PREVIEW_HEIGHT  # 720
+                target_height = self.PREVIEW_WIDTH   # 1280
             else:
-                # Landscape: target 1920x1080
-                target_width = self.FULLHD_WIDTH   # 1920
-                target_height = self.FULLHD_HEIGHT  # 1080
+                # Landscape: target 1280x720
+                target_width = self.PREVIEW_WIDTH   # 1280
+                target_height = self.PREVIEW_HEIGHT  # 720
             
             # Calculate resize maintaining aspect ratio
             width_ratio = target_width / width
@@ -205,27 +215,28 @@ class DicomProcessor:
             image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
             # Create temp file for preview
-            fd, temp_path = tempfile.mkstemp(suffix='.png', prefix=f'{base_name}_preview_')
+            fd, temp_path = tempfile.mkstemp(suffix='.webp', prefix=f'{base_name}_preview_')
             os.close(fd)
             
-            # Keep grayscale for X-ray images
+            # Convert to RGB for WebP (grayscale works but RGB is more compatible)
             if image.mode == 'L':
-                image.save(temp_path, 'PNG', optimize=True)
-            else:
-                if image.mode != 'RGB':
-                    image = image.convert('RGB')
-                image.save(temp_path, 'PNG', optimize=True)
+                image = image.convert('RGB')
+            elif image.mode != 'RGB':
+                image = image.convert('RGB')
+            
+            # Save as WebP (no EXIF/DICOM metadata, pure pixels)
+            image.save(temp_path, 'WEBP', quality=self.PREVIEW_QUALITY, method=6)
             
             return temp_path
             
         except Exception as e:
-            print(f"Error generating FullHD preview: {e}")
+            print(f"Error generating preview: {e}")
             return None
     
     def _generate_thumbnail(self, ds: pydicom.Dataset, base_name: str) -> Optional[str]:
         """
         Generate small thumbnail (200px) for listing/grid view.
-        Uses JPEG for smaller file size.
+        Uses WebP for optimal file size.
         Returns path to temp file.
         """
         try:
@@ -249,14 +260,15 @@ class DicomProcessor:
             image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
             # Create temp file for thumbnail
-            fd, temp_path = tempfile.mkstemp(suffix='.jpg', prefix=f'{base_name}_thumb_')
+            fd, temp_path = tempfile.mkstemp(suffix='.webp', prefix=f'{base_name}_thumb_')
             os.close(fd)
             
-            # Convert to RGB for JPEG
+            # Convert to RGB for WebP
             if image.mode != 'RGB':
                 image = image.convert('RGB')
             
-            image.save(temp_path, 'JPEG', quality=85)
+            # Save as WebP (no metadata)
+            image.save(temp_path, 'WEBP', quality=self.THUMBNAIL_QUALITY, method=6)
             
             return temp_path
             

@@ -41,6 +41,7 @@ class LaudoAttachment(BaseModel):
     # Caminhos
     path = Column(String(500), nullable=False)           # Caminho do arquivo
     thumbnail_path = Column(String(500), nullable=True)  # Caminho do thumbnail
+    preview_path = Column(String(500), nullable=True)    # Caminho do preview FullHD
     
     # Tipo
     type = Column(
