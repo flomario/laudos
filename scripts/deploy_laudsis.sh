@@ -48,7 +48,7 @@ echo ""
 
 if [[ $REPLY =~ ^[Yy]$ ]]
 then
-    echo ">>> 🔨 [3/5] Reconstruindo imagem do Backend..."
+    echo ">>> 🔨 [3/6] Reconstruindo imagem do Backend..."
     cd $LAUDSIS_DIR/backend
     
     docker build -t laudsis-backend:latest .
@@ -58,10 +58,10 @@ then
     fi
     cd $LAUDSIS_DIR
 else
-    echo ">>> ⏩ [3/5] Pulando rebuild (usando imagem existente)..."
+    echo ">>> ⏩ [3/6] Pulando rebuild (usando imagem existente)..."
 fi
 
-echo ">>> 🔄 [4/5] Atualizando Serviços no Swarm..."
+echo ">>> 🔄 [4/6] Atualizando Serviços no Swarm..."
 
 echo "    - Reiniciando Backend..."
 docker service update --force laudsis_backend
@@ -72,7 +72,14 @@ docker service update --force laudsis_worker
 echo "    - Verificando Nginx..."
 docker service update --force laudsis_nginx
 
-echo ">>> 🧹 [5/5] Limpando imagens antigas e cache..."
+# Aguardar backend iniciar antes de rodar migrations
+echo ">>> ⏳ Aguardando Backend iniciar (10s)..."
+sleep 10
+
+echo ">>> 🗄️  [5/6] Aplicando migrações do banco de dados..."
+docker exec $(docker ps -qf "name=laudsis_backend" | head -n 1) alembic upgrade head
+
+echo ">>> 🧹 [6/6] Limpando imagens antigas e cache..."
 docker system prune -f
 
 echo ""
