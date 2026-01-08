@@ -26,7 +26,7 @@ fi
 cd $LAUDSIS_DIR
 
 # 1. Git Pull
-echo ">>> 📥 [1/5] Atualizando código do repositório..."
+echo ">>> 📥 [1/6] Atualizando código do repositório..."
 git pull origin main
 if [ $? -ne 0 ]; then
     echo "❌ ERRO: Falha no git pull. Verifique se há conflitos."
@@ -34,7 +34,7 @@ if [ $? -ne 0 ]; then
 fi
 
 # 2. Garantir diretórios necessários
-echo ">>> 📁 [2/5] Verificando diretórios..."
+echo ">>> 📁 [2/6] Verificando diretórios..."
 mkdir -p $LAUDSIS_DIR/uploads
 
 # 3. Pergunta se quer rebuildar
