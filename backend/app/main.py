@@ -13,7 +13,7 @@ from app.core.config import settings
 # Importar rotas
 from app.api.routes import (
     auth, users, clinics, species, tutors, 
-    animals, laudos, exam_types, attachments
+    animals, laudos, exam_types, attachments, search
 )
 from app.api.routes import settings as settings_routes
 
@@ -76,6 +76,7 @@ app.include_router(laudos.router, prefix="/api")
 app.include_router(exam_types.router, prefix="/api")
 app.include_router(attachments.router, prefix="/api")
 app.include_router(settings_routes.router, prefix="/api")
+app.include_router(search.router, prefix="/api")
 
 
 

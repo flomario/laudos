@@ -4,7 +4,6 @@ import api from '../services/api'
 import { useAuth } from '../stores/auth'
 import {
     PlusIcon,
-    MagnifyingGlassIcon,
     PencilSquareIcon,
     TrashIcon,
     XMarkIcon,
@@ -194,11 +193,10 @@ export default function Clinics() {
             {/* Search */}
             <div className="card">
                 <div className="relative">
-                    <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                     <input
                         type="text"
                         placeholder="Buscar por nome, CNPJ ou cidade..."
-                        className="form-input pl-10"
+                        className="form-input"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                     />
