@@ -43,6 +43,159 @@ class SettingUpdate(BaseModel):
     description: str | None = None
 
 
+# ============================================
+# Google Drive Settings (MUST come BEFORE generic routes)
+# ============================================
+
+class GoogleDriveSettingsUpdate(BaseModel):
+    """Schema para atualizar todas as credenciais do Google Drive."""
+    client_id: str
+    client_secret: str
+    refresh_token: str
+    folder_id: str
+
+
+class GoogleDriveSettingsResponse(BaseModel):
+    client_id: str | None
+    client_secret: str | None
+    refresh_token: str | None
+    folder_id: str | None
+    is_configured: bool
+
+
+def _get_or_create_google_setting(db: Session, key: str, value: str, label: str, description: str):
+    """Helper para criar/atualizar configuração do Google Drive."""
+    setting = db.query(Setting).filter(
+        Setting.group == "google_drive",
+        Setting.key == key
+    ).first()
+    
+    if setting:
+        setting.value = value
+    else:
+        setting = Setting(
+            group="google_drive",
+            key=key,
+            value=value,
+            type="string",
+            label=label,
+            description=description,
+            is_secret=False
+        )
+        db.add(setting)
+    
+    return setting
+
+
+@router.get("/google-drive/credentials", response_model=GoogleDriveSettingsResponse)
+async def get_google_drive_credentials(
+    current_user: User = Depends(get_current_super_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Obtém as credenciais do Google Drive.
+    
+    Apenas Super Admin pode acessar.
+    Valores exibidos por inteiro (sem máscara).
+    """
+    settings = db.query(Setting).filter(
+        Setting.group == "google_drive"
+    ).all()
+    
+    config = {s.key: s.value for s in settings}
+    
+    return GoogleDriveSettingsResponse(
+        client_id=config.get("client_id"),
+        client_secret=config.get("client_secret"),
+        refresh_token=config.get("refresh_token"),
+        folder_id=config.get("folder_id"),
+        is_configured=all([
+            config.get("client_id"),
+            config.get("client_secret"),
+            config.get("refresh_token"),
+            config.get("folder_id")
+        ])
+    )
+
+
+@router.put("/google-drive/credentials", response_model=GoogleDriveSettingsResponse)
+async def update_google_drive_credentials(
+    data: GoogleDriveSettingsUpdate,
+    current_user: User = Depends(get_current_super_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Atualiza as credenciais do Google Drive.
+    
+    As mudanças entram em vigor IMEDIATAMENTE (sem reiniciar o servidor).
+    Apenas Super Admin pode modificar.
+    """
+    _get_or_create_google_setting(
+        db, "client_id", data.client_id, 
+        "Client ID", "ID do cliente OAuth do Google Cloud Console"
+    )
+    _get_or_create_google_setting(
+        db, "client_secret", data.client_secret,
+        "Client Secret", "Segredo do cliente OAuth"
+    )
+    _get_or_create_google_setting(
+        db, "refresh_token", data.refresh_token,
+        "Refresh Token", "Token de refresh para autenticação OAuth2"
+    )
+    _get_or_create_google_setting(
+        db, "folder_id", data.folder_id,
+        "Folder ID", "ID da pasta raiz no Google Drive"
+    )
+    
+    db.commit()
+    
+    return GoogleDriveSettingsResponse(
+        client_id=data.client_id,
+        client_secret=data.client_secret,
+        refresh_token=data.refresh_token,
+        folder_id=data.folder_id,
+        is_configured=True
+    )
+
+
+@router.get("/google-drive/test")
+async def test_google_drive_connection(
+    current_user: User = Depends(get_current_super_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Testa a conexão com o Google Drive.
+    
+    Verifica se as credenciais estão corretas.
+    """
+    from app.services.google_drive import google_drive_service
+    
+    if not google_drive_service.is_configured():
+        return {
+            "status": "error",
+            "message": "Google Drive não configurado. Preencha todas as credenciais."
+        }
+    
+    try:
+        folder_id = google_drive_service._get_folder_id()
+        files = google_drive_service.list_files(folder_id)
+        
+        return {
+            "status": "success",
+            "message": f"Conexão OK! {len(files)} itens na pasta raiz.",
+            "folder_id": folder_id
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "message": f"Erro: {str(e)}"
+        }
+
+
+# ============================================
+# Generic Settings Routes (AFTER specific routes)
+# ============================================
+
 @router.get("", response_model=list[SettingResponse])
 async def list_settings(
     current_user: User = Depends(get_current_user),
@@ -172,152 +325,3 @@ async def delete_setting(
     db.commit()
     
     return {"message": "Configuração removida com sucesso"}
-
-
-# ============================================
-# Google Drive Settings
-# ============================================
-
-class GoogleDriveSettingsUpdate(BaseModel):
-    """Schema para atualizar todas as credenciais do Google Drive."""
-    client_id: str
-    client_secret: str
-    refresh_token: str
-    folder_id: str
-
-
-class GoogleDriveSettingsResponse(BaseModel):
-    client_id: str | None
-    client_secret: str | None
-    refresh_token: str | None
-    folder_id: str | None
-    is_configured: bool
-
-
-def _get_or_create_google_setting(db: Session, key: str, value: str, label: str, description: str):
-    """Helper para criar/atualizar configuração do Google Drive."""
-    setting = db.query(Setting).filter(
-        Setting.group == "google_drive",
-        Setting.key == key
-    ).first()
-    
-    if setting:
-        setting.value = value
-    else:
-        setting = Setting(
-            group="google_drive",
-            key=key,
-            value=value,
-            type="string",
-            label=label,
-            description=description,
-            is_secret=False  # Exibir por inteiro
-        )
-        db.add(setting)
-    
-    return setting
-
-
-@router.get("/google-drive/credentials", response_model=GoogleDriveSettingsResponse)
-async def get_google_drive_credentials(
-    current_user: User = Depends(get_current_super_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Obtém as credenciais do Google Drive.
-    
-    Apenas Super Admin pode acessar.
-    Valores exibidos por inteiro (sem máscara).
-    """
-    settings = db.query(Setting).filter(
-        Setting.group == "google_drive"
-    ).all()
-    
-    config = {s.key: s.value for s in settings}
-    
-    return GoogleDriveSettingsResponse(
-        client_id=config.get("client_id"),
-        client_secret=config.get("client_secret"),
-        refresh_token=config.get("refresh_token"),
-        folder_id=config.get("folder_id"),
-        is_configured=all([
-            config.get("client_id"),
-            config.get("client_secret"),
-            config.get("refresh_token"),
-            config.get("folder_id")
-        ])
-    )
-
-
-@router.put("/google-drive/credentials", response_model=GoogleDriveSettingsResponse)
-async def update_google_drive_credentials(
-    data: GoogleDriveSettingsUpdate,
-    current_user: User = Depends(get_current_super_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Atualiza as credenciais do Google Drive.
-    
-    As mudanças entram em vigor IMEDIATAMENTE (sem reiniciar o servidor).
-    Apenas Super Admin pode modificar.
-    """
-    _get_or_create_google_setting(
-        db, "client_id", data.client_id, 
-        "Client ID", "ID do cliente OAuth do Google Cloud Console"
-    )
-    _get_or_create_google_setting(
-        db, "client_secret", data.client_secret,
-        "Client Secret", "Segredo do cliente OAuth"
-    )
-    _get_or_create_google_setting(
-        db, "refresh_token", data.refresh_token,
-        "Refresh Token", "Token de refresh para autenticação OAuth2"
-    )
-    _get_or_create_google_setting(
-        db, "folder_id", data.folder_id,
-        "Folder ID", "ID da pasta raiz no Google Drive"
-    )
-    
-    db.commit()
-    
-    return GoogleDriveSettingsResponse(
-        client_id=data.client_id,
-        client_secret=data.client_secret,
-        refresh_token=data.refresh_token,
-        folder_id=data.folder_id,
-        is_configured=True
-    )
-
-
-@router.get("/google-drive/test")
-async def test_google_drive_connection(
-    current_user: User = Depends(get_current_super_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Testa a conexão com o Google Drive.
-    
-    Verifica se as credenciais estão corretas.
-    """
-    from app.services.google_drive import google_drive_service
-    
-    if not google_drive_service.is_configured():
-        return {
-            "status": "error",
-            "message": "Google Drive não configurado. Preencha todas as credenciais."
-        }
-    
-    try:
-        folder_id = google_drive_service._get_folder_id()
-        files = google_drive_service.list_files(folder_id)
-        
-        return {
-            "status": "success",
-            "message": f"Conexão OK! {len(files)} itens na pasta raiz.",
-            "folder_id": folder_id
-        }
-    except Exception as e:
-        return {
-            "status": "error",
-            "message": f"Erro: {str(e)}"
-        }
