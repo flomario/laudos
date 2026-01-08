@@ -17,7 +17,7 @@ export default function Header() {
                     <input
                         type="text"
                         placeholder="Buscar laudos, animais, tutores..."
-                        className="form-input pl-10"
+                        className="form-input pl-14"
                     />
                 </div>
             </div>
