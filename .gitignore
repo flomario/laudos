@@ -1,17 +1,35 @@
-# Ignorar pastas antigas/docs
-00-prompts/
-01-laravel-reference/
-02-implementacao/
+# Environment files (never commit real secrets)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 
-# Ignorar arquivos de sistema/editor
+# Dependencies and build output
+frontend/node_modules/
+frontend/dist/
+backend/venv/
+__pycache__/
+*.py[cod]
+
+# Uploads and local data
+backend/uploads/
+uploads/
+*.sql
+*.dump
+
+# Keys and credentials
+*.pem
+*.key
+credentials.json
+token.json
+
+# Editor / OS / logs
 .idea/
 .vscode/
 *.log
-__pycache__/
-
-# Ignorar arquivos de ambiente (segurança!)
-.env
-backend/.env
-backend/venv/
-frontend/node_modules/
-frontend/.env
+.DS_Store
